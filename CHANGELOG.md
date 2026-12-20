@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Dragging a tab into a group failed when the drag moved slightly above or below the tab bar
+- A tab dragged out of a group and dropped right beside it stayed in the group
+
 ## [0.1.2-beta] - 2026-11-11
 
 ### Changed
