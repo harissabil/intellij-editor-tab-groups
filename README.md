@@ -1,6 +1,6 @@
 # IntelliJ Editor Tab Groups
 
-![Build](https://github.com/harissabil/intellij-editor-tab-groups/workflows/Build/badge.svg)
+[![Build](https://github.com/harissabil/intellij-editor-tab-groups/actions/workflows/build.yml/badge.svg?branch=main&event=push)](https://github.com/harissabil/intellij-editor-tab-groups/actions/workflows/build.yml?query=branch%3Amain)
 [![Version](https://img.shields.io/jetbrains/plugin/v/35580.svg)](https://plugins.jetbrains.com/plugin/35580)
 [![Downloads](https://img.shields.io/jetbrains/plugin/d/35580.svg)](https://plugins.jetbrains.com/plugin/35580)
 
