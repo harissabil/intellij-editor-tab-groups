@@ -158,6 +158,43 @@ class TabGroupModelTest {
     }
 
     @Test
+    fun `dragging a member past the last member leaves the group even right beside it`() {
+        val g = create("a", "b", "c")
+        model.onTabMoved("a", listOf("b", "c", "a", "y"), oldStrip = listOf("a", "b", "c", "y"))
+        assertEquals(listOf("b", "c"), model.group(g.id)!!.files)
+        assertNull(model.groupOf("a"))
+    }
+
+    @Test
+    fun `dragging a member past the first member leaves the group even right beside it`() {
+        val g = create("a", "b", "c")
+        model.onTabMoved("c", listOf("y", "c", "a", "b"), oldStrip = listOf("y", "a", "b", "c"))
+        assertEquals(listOf("a", "b"), model.group(g.id)!!.files)
+        assertNull(model.groupOf("c"))
+    }
+
+    @Test
+    fun `the last member dropped back at the end keeps its group`() {
+        val g = create("a", "b", "c")
+        model.onTabMoved("c", listOf("a", "b", "c", "y"), oldStrip = listOf("a", "b", "c", "y"))
+        assertEquals(listOf("a", "b", "c"), model.group(g.id)!!.files)
+    }
+
+    @Test
+    fun `a member moved between other members keeps its group`() {
+        val g = create("a", "b", "c")
+        model.onTabMoved("c", listOf("a", "c", "b", "y"), oldStrip = listOf("a", "b", "c", "y"))
+        assertEquals(listOf("a", "c", "b"), model.group(g.id)!!.files)
+    }
+
+    @Test
+    fun `a tab arriving right after the last member from the right still joins`() {
+        val g = create("a", "b")
+        model.onTabMoved("x", listOf("a", "b", "x", "y"), oldStrip = listOf("a", "b", "y", "x"))
+        assertEquals(listOf("a", "b", "x"), model.group(g.id)!!.files)
+    }
+
+    @Test
     fun `dropping a tab right after the last member joins, also for a one-tab group`() {
         val g = create("a")
         model.onTabMoved("x", listOf("a", "x", "y"))
