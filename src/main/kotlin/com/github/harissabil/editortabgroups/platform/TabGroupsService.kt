@@ -244,8 +244,19 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
     private fun syncStrip(s: Strip) {
         if (!s.adapter.isAlive) return
         if (s.closed.isNotEmpty()) {
-            saved.addAll(s.model.onFilesClosed(s.closed))
+            // A tab dragged out of the bar and dropped back on it is closed and reopened, not moved.
+            val present = s.adapter.files().map { it.url }.toSet()
+            val reopened = s.closed.filter { it in present }.distinct()
+            saved.addAll(s.model.onFilesClosed(s.closed.filter { it !in present }))
             s.closed.clear()
+            if (reopened.isNotEmpty()) {
+                val keys = s.adapter.files().map { it.url }
+                val pinned = pinnedKeys(s)
+                for (key in reopened) {
+                    LOG.debug { "tab reopened by drag: $key" }
+                    s.model.onTabMoved(key, keys, pinned, oldStrip = s.order)
+                }
+            }
         }
         val files = s.adapter.files()
         val byKey = files.associateBy { it.url }
