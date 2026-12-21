@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Hover a collapsed group's label to list its tabs, and click one to open it
+
 ## [0.1.3-beta] - 2026-12-20
 
 ### Fixed
