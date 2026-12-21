@@ -460,4 +460,29 @@ class TabGroupModelTest {
         model.onTabMoved("x", listOf("x", "b", "c"), oldStrip = listOf("b", "c", "x"))
         assertNull(model.groupOf("x"))
     }
+
+    @Test
+    fun `hidden tabs keep their order and follow their old left neighbor`() {
+        val previous = listOf("x", "a", "b", "c", "d", "y")
+        assertEquals(previous, TabGroupModel.withHidden(previous, listOf("x", "a", "y"), listOf("d", "b", "c")))
+        assertEquals(
+            listOf("x", "y", "a", "b", "c", "d"),
+            TabGroupModel.withHidden(previous, listOf("x", "y", "a"), listOf("c", "d", "b")),
+        )
+    }
+
+    @Test
+    fun `hidden tabs stay in place when the first tab of their group is closed`() {
+        val previous = listOf("x", "a", "b", "c", "y")
+        assertEquals(listOf("x", "b", "c", "y"), TabGroupModel.withHidden(previous, listOf("x", "y"), listOf("c", "b")))
+        assertEquals(listOf("b", "y"), TabGroupModel.withHidden(listOf("a", "b", "y"), listOf("y"), listOf("b")))
+    }
+
+    @Test
+    fun `new visible tabs and unknown hidden tabs are kept`() {
+        assertEquals(
+            listOf("a", "b", "new", "y", "z"),
+            TabGroupModel.withHidden(listOf("a", "b", "y"), listOf("a", "new", "y"), listOf("z", "b")),
+        )
+    }
 }

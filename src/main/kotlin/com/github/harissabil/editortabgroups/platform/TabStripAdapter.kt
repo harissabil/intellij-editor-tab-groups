@@ -54,6 +54,7 @@ private const val ANIMATION_MS = 220
 private const val HOVER_DELAY_MS = 400
 
 internal data class StripView(
+    val order: List<VirtualFile>,
     val hidden: Set<VirtualFile>,
     val chips: List<ChipView>,
 )
@@ -138,16 +139,20 @@ internal class TabStripAdapter(
     fun chip(groupId: String): GroupChip? = chips[groupId]?.takeIf { it.isShowing }
 
     fun reorder(order: List<VirtualFile>) {
+        // sortVisible leaves hidden tabs out
+        val hidden = tabs.tabs.filter { it.isHidden }
+        hidden.forEach { it.isHidden = false }
+        sortVisible(order)
+        hidden.forEach { it.isHidden = true }
+    }
+
+    private fun sortVisible(order: List<VirtualFile>) {
         val sorter = tabs as? JBTabsEx ?: run {
             LOG.warn("Editor tabs are not JBTabsEx (${tabs.javaClass.name}), cannot reorder")
             return
         }
-        // sortTabs only sorts visible tabs
-        val hidden = tabs.tabs.filter { it.isHidden }
-        hidden.forEach { it.isHidden = false }
         val position = order.withIndex().associate { it.value to it.index }
         sorter.sortTabs(compareBy { fileOf(it)?.let(position::get) ?: Int.MAX_VALUE })
-        hidden.forEach { it.isHidden = true }
     }
 
     fun render(view: StripView) {
@@ -161,6 +166,10 @@ internal class TabStripAdapter(
             val hide = info !== selectedInfo && fileOf(info) in view.hidden
             if (animate) animateHidden(info, hide) else if (info.isHidden != hide) info.isHidden = hide
         }
+        // The strip remembers one index per hidden tab, taken as each was hidden, so tabs shown again can
+        // come back in any order.
+        val visible = visibleFiles()
+        if (visible != view.order.filter(visible.toSet()::contains)) sortVisible(view.order)
         if (selectedInfo != null && tabs.selectedInfo !== selectedInfo) {
             tabs.select(selectedInfo, false)
         }
