@@ -136,7 +136,7 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
     @RequiresEdt
     fun removeFromGroup(window: EditorWindow, files: List<VirtualFile>) {
         val s = strip(window) ?: return
-        applyOrder(s, s.model.removeFromGroup(files.map { it.url }, s.adapter.files().map { it.url }))
+        applyOrder(s, s.model.removeFromGroup(files.map { it.url }, currentOrder(s)))
         sync()
     }
 
@@ -250,7 +250,7 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
             saved.addAll(s.model.onFilesClosed(s.closed.filter { it !in present }))
             s.closed.clear()
             if (reopened.isNotEmpty()) {
-                val keys = s.adapter.files().map { it.url }
+                val keys = currentOrder(s)
                 val pinned = pinnedKeys(s)
                 for (key in reopened) {
                     LOG.debug { "tab reopened by drag: $key" }
@@ -263,10 +263,9 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
         val pinned = s.adapter.pinnedFiles().map { it.url }.toSet()
         pinned.forEach { if (s.model.groupOf(it) != null) s.model.onPinned(it) }
 
-        val keys = files.map { it.url }
-        val order = s.model.arrange(keys, pinned)
-        if (order != keys) {
-            LOG.debug { "sync reorders strip: $keys -> $order" }
+        val order = s.model.arrange(currentOrder(s), pinned)
+        if (order != files.map { it.url }) {
+            LOG.debug { "sync reorders strip: ${files.map { it.url }} -> $order" }
             s.adapter.reorder(order.mapNotNull(byKey::get))
         }
 
@@ -285,12 +284,18 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
             )
         }
         val hidden = s.model.hiddenFiles(order, selected)
-        s.adapter.render(StripView(hidden.mapNotNull(byKey::get).toSet(), chips))
+        s.adapter.render(StripView(order.mapNotNull(byKey::get), hidden.mapNotNull(byKey::get).toSet(), chips))
         s.order = order
         s.visible = order.filter { it !in hidden }
     }
 
+    private fun currentOrder(s: Strip): List<String> {
+        val visible = s.adapter.visibleFiles().map { it.url }
+        return TabGroupModel.withHidden(s.order, visible, s.adapter.files().map { it.url } - visible.toSet())
+    }
+
     private fun applyOrder(s: Strip, order: List<String>) {
+        s.order = order
         val byKey = s.adapter.files().associateBy { it.url }
         s.adapter.reorder(order.mapNotNull(byKey::get))
     }

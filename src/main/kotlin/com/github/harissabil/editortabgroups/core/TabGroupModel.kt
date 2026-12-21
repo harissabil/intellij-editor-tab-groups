@@ -305,6 +305,26 @@ class TabGroupModel(
         }
 
         /**
+         * The strip's order. The visible tabs are where the user sees them; the tab strip keeps [hidden]
+         * tabs at stale positions, so each one goes after the tab it followed in [previous].
+         */
+        fun withHidden(previous: List<String>, visible: List<String>, hidden: Collection<String>): List<String> {
+            val result = visible.toMutableList()
+            val remaining = hidden.toMutableSet()
+            var at = 0
+            for (file in previous) {
+                if (remaining.remove(file)) {
+                    result.add(at, file)
+                    at++
+                } else {
+                    val i = result.indexOf(file)
+                    if (i >= 0) at = i + 1
+                }
+            }
+            return result + remaining
+        }
+
+        /**
          * Applies a single move seen among visible tabs to [order]. The tab strip keeps hidden tabs at
          * stale positions, so the full lists cannot be compared directly.
          */
