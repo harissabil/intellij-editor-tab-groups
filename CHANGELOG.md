@@ -8,6 +8,13 @@
 
 - Hover a collapsed group's label to list its tabs, and click one to open it
 
+### Fixed
+
+- Tabs came back in the wrong order, or past other groups, when a group was expanded
+- A collapsed group moved when its first tab was closed
+- A shadow and a close button were drawn over the group label while a group collapsed or expanded
+- The first tab's title disappeared when a group was collapsed and expanded quickly
+
 ## [0.1.3-beta] - 2026-12-20
 
 ### Fixed
