@@ -384,6 +384,13 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
             strips[window]?.adapter?.clearDropMarker()
             if (screenPoint != null) dropGroup(window, chip.groupId, screenPoint)
         }
+
+        override fun openMember(chip: GroupChip, file: VirtualFile) {
+            if (project.isDisposed || window.isDisposed) return
+            val manager = FileEditorManagerEx.getInstanceEx(project)
+            manager.currentWindow = window
+            manager.openFile(file, true)
+        }
     }
 
     private fun dropGroup(window: EditorWindow, groupId: String, screenPoint: Point) {
