@@ -6,25 +6,42 @@ import com.github.harissabil.editortabgroups.ui.OverflowBadge
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileEditor.impl.EditorWindow
+import com.intellij.openapi.ui.popup.JBPopup
+import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.openapi.ui.popup.JBPopupListener
+import com.intellij.openapi.ui.popup.LightweightWindowEvent
+import com.intellij.openapi.util.IconLoader
 import com.intellij.openapi.util.Weighted
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.IdeGlassPaneUtil
+import com.intellij.ui.SimpleColoredComponent
+import com.intellij.ui.awt.RelativePoint
+import com.intellij.ui.components.JBList
 import com.intellij.ui.tabs.JBTabs
 import com.intellij.ui.tabs.JBTabsEx
 import com.intellij.ui.tabs.TabInfo
 import com.intellij.ui.tabs.TabsListener
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
+import java.awt.Color
 import java.awt.Component
 import java.awt.Container
 import java.awt.Cursor
+import java.awt.Dimension
+import java.awt.Graphics
+import java.awt.Graphics2D
+import java.awt.MouseInfo
+import java.awt.Point
 import java.awt.Rectangle
+import java.awt.RenderingHints
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
-import java.awt.Dimension
-import java.awt.Point
 import java.util.IdentityHashMap
 import javax.swing.JComponent
+import javax.swing.JList
+import javax.swing.JPanel
+import javax.swing.ListCellRenderer
+import javax.swing.ListSelectionModel
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 import kotlin.math.abs
@@ -33,6 +50,8 @@ import kotlin.math.roundToInt
 private val LOG = logger<TabStripAdapter>()
 
 private const val ANIMATION_MS = 220
+
+private const val HOVER_DELAY_MS = 400
 
 internal data class StripView(
     val hidden: Set<VirtualFile>,
@@ -84,6 +103,13 @@ internal class TabStripAdapter(
     private val animations = IdentityHashMap<JComponent, WidthAnimation>()
     private val timer = Timer(1000 / 60) { stepAnimations() }
     private var rendered = false
+
+    private var chipViews: Map<String, ChipView> = emptyMap()
+    private var hoverChip: GroupChip? = null
+    private val hoverTimer = Timer(HOVER_DELAY_MS) { showMemberList() }.apply { isRepeats = false }
+    private val mouseOutTimer = Timer(100) { closeIfMouseOut() }
+    private var memberPopup: JBPopup? = null
+    private var memberPopupChip: GroupChip? = null
 
     init {
         tabs.addListener(object : TabsListener {
@@ -139,6 +165,8 @@ internal class TabStripAdapter(
             tabs.select(selectedInfo, false)
         }
 
+        chipViews = view.chips.associateBy { it.groupId }
+        memberPopupChip?.let { if (chipViews[it.groupId]?.collapsed != true) closeMemberList() }
         renderChips(view.chips, all, animate)
         renderBadges(view.chips, all)
         renderDecorations(view.chips, all)
@@ -323,8 +351,16 @@ internal class TabStripAdapter(
             }
         }
 
+        override fun mouseMoved(e: MouseEvent) {
+            val chip = chipAt(e)?.takeIf { it.collapsed }
+            if (chip === hoverChip) return
+            hoverChip = chip
+            if (chip == null || chip === memberPopupChip) hoverTimer.stop() else hoverTimer.restart()
+        }
+
         override fun mousePressed(e: MouseEvent) {
             val chip = chipAt(e) ?: return
+            closeMemberList()
             e.consume()
             if (e.isPopupTrigger) return chipCallbacks.showMenu(chip)
             if (!SwingUtilities.isLeftMouseButton(e)) return
@@ -451,7 +487,143 @@ internal class TabStripAdapter(
         if (animations.isEmpty()) timer.stop()
     }
 
+    // Like Firefox: resting on a collapsed group's chip lists its tabs, and picking one opens it.
+
+    private class MemberItem(val file: VirtualFile, val info: TabInfo, val current: Boolean)
+
+    // Rendered like the editor's own list of hidden tabs: the tab's colored title, and every icon but the
+    // open tab's dimmed as in the tab bar. Rows are roomier, like the browser's group panel.
+    private class MemberRenderer : JPanel(BorderLayout()), ListCellRenderer<MemberItem> {
+        // SimpleColoredComponent pads itself; the row's padding lives on the panel instead.
+        private val title = SimpleColoredComponent().apply {
+            ipad = JBUI.emptyInsets()
+            iconTextGap = JBUI.scale(8)
+            isOpaque = false
+        }
+        private var hovered = false
+        private var tabColor: Color? = null
+
+        init {
+            isOpaque = false
+            border = JBUI.Borders.empty(0, 8, 0, 12)
+            add(title)
+        }
+
+        override fun getListCellRendererComponent(
+            list: JList<out MemberItem>,
+            value: MemberItem,
+            index: Int,
+            isSelected: Boolean,
+            cellHasFocus: Boolean,
+        ): Component {
+            hovered = isSelected
+            tabColor = value.info.tabColor
+            title.clear()
+            val icon = value.info.icon
+            title.icon = if (icon == null || value.current) icon
+            else IconLoader.getTransparentIcon(icon, JBUI.CurrentTheme.EditorTabs.unselectedAlpha())
+            value.info.coloredText.appendToComponent(title)
+            return this
+        }
+
+        override fun paintComponent(g: Graphics) {
+            val color = if (hovered) JBUI.CurrentTheme.List.Selection.background(true) else tabColor ?: return
+            val g2 = g.create() as Graphics2D
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+                g2.color = color
+                val arc = JBUI.scale(8)
+                g2.fillRoundRect(0, JBUI.scale(1), width, height - JBUI.scale(2), arc, arc)
+            } finally {
+                g2.dispose()
+            }
+        }
+    }
+
+    private fun showMemberList() {
+        val chip = hoverChip ?: return
+        val view = chipViews[chip.groupId] ?: return
+        val pointer = MouseInfo.getPointerInfo()?.location ?: return
+        if (!view.collapsed || !chip.isShowing || screenBounds(chip)?.contains(pointer) != true) return
+        val selected = selectedFile()
+        val items = tabs.tabs.mapNotNull { info ->
+            fileOf(info)?.takeIf { it in view.members }?.let { MemberItem(it, info, it == selected) }
+        }
+        if (items.isEmpty()) return
+        closeMemberList()
+
+        val list = JBList(items)
+        list.selectionMode = ListSelectionModel.SINGLE_SELECTION
+        list.cellRenderer = MemberRenderer()
+        list.fixedCellHeight = JBUI.scale(30)
+        list.isOpaque = false
+        val mouse = object : MouseAdapter() {
+            override fun mouseMoved(e: MouseEvent) {
+                val index = list.locationToIndex(e.point)
+                if (index >= 0 && list.getCellBounds(index, index).contains(e.point)) list.selectedIndex = index
+                else list.clearSelection()
+            }
+
+            override fun mouseExited(e: MouseEvent) = list.clearSelection()
+
+            override fun mouseReleased(e: MouseEvent) {
+                if (!SwingUtilities.isLeftMouseButton(e)) return
+                val index = list.locationToIndex(e.point).takeIf { it >= 0 } ?: return
+                closeMemberList()
+                chipCallbacks.openMember(chip, items[index].file)
+            }
+        }
+        list.addMouseListener(mouse)
+        list.addMouseMotionListener(mouse)
+        val content = JPanel(BorderLayout()).apply {
+            border = JBUI.Borders.empty(4)
+            background = JBUI.CurrentTheme.Popup.BACKGROUND
+            add(list)
+        }
+
+        val popup = JBPopupFactory.getInstance().createComponentPopupBuilder(content, null)
+            .setRequestFocus(false)
+            .setFocusable(false)
+            .setCancelOnClickOutside(true)
+            .createPopup()
+        popup.addListener(object : JBPopupListener {
+            override fun onClosed(event: LightweightWindowEvent) {
+                if (memberPopup === popup) {
+                    memberPopup = null
+                    memberPopupChip = null
+                    mouseOutTimer.stop()
+                }
+            }
+        })
+        memberPopup = popup
+        memberPopupChip = chip
+        val anchor = chip.parent as? JComponent ?: chip
+        popup.show(RelativePoint(anchor, Point(0, anchor.height)))
+        mouseOutTimer.restart()
+    }
+
+    // The chip, the list and the gap between them count as inside.
+    private fun closeIfMouseOut() {
+        val chip = memberPopupChip ?: return mouseOutTimer.stop()
+        val popup = memberPopup ?: return mouseOutTimer.stop()
+        val pointer = MouseInfo.getPointerInfo()?.location ?: return
+        val area = listOfNotNull(screenBounds(chip), screenBounds(popup.content)).reduceOrNull(Rectangle::union)
+        if (area == null || !area.contains(pointer)) closeMemberList()
+    }
+
+    private fun closeMemberList() {
+        hoverTimer.stop()
+        mouseOutTimer.stop()
+        memberPopup?.cancel()
+        memberPopup = null
+        memberPopupChip = null
+    }
+
+    private fun screenBounds(c: Component): Rectangle? =
+        if (c.isShowing) Rectangle(c.locationOnScreen, c.size) else null
+
     override fun dispose() {
+        closeMemberList()
         timer.stop()
         for ((label, a) in animations) {
             label.preferredSize = null

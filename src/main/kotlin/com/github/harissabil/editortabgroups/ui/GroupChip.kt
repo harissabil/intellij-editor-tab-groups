@@ -3,6 +3,7 @@ package com.github.harissabil.editortabgroups.ui
 import com.github.harissabil.editortabgroups.TabGroupsBundle
 import com.github.harissabil.editortabgroups.core.TabGroupColor
 import com.intellij.ide.ui.UISettings
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.util.ui.JBUI
 import java.awt.Cursor
 import java.awt.Dimension
@@ -24,6 +25,7 @@ internal class GroupChip(val groupId: String) : JComponent() {
         fun showMenu(chip: GroupChip)
         fun dragMoved(chip: GroupChip, screenPoint: Point)
         fun dragFinished(chip: GroupChip, screenPoint: Point?)
+        fun openMember(chip: GroupChip, file: VirtualFile)
     }
 
     var label: String = ""
@@ -61,8 +63,7 @@ internal class GroupChip(val groupId: String) : JComponent() {
 
     private fun updateTooltip() {
         val name = label.ifEmpty { TabGroupsBundle.message("group.name.default") }
-        toolTipText =
-            TabGroupsBundle.message(if (collapsed) "chip.tooltip.collapsed" else "chip.tooltip.expanded", name)
+        toolTipText = TabGroupsBundle.message("chip.tooltip.expanded", name)
     }
 
     private fun text(): String = when {
@@ -122,7 +123,10 @@ internal class GroupChip(val groupId: String) : JComponent() {
         return text.substring(0, end) + "…"
     }
 
+    // A collapsed group lists its tabs on hover instead. The tooltip stays registered so the tab's own
+    // tooltip doesn't show through the chip.
     override fun getToolTipText(event: MouseEvent?): String? {
+        if (collapsed) return null
         updateTooltip()
         return super.getToolTipText(event)
     }
