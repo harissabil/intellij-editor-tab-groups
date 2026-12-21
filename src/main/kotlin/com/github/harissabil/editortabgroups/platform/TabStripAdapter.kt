@@ -36,6 +36,7 @@ import java.awt.Rectangle
 import java.awt.RenderingHints
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import java.util.Collections
 import java.util.IdentityHashMap
 import javax.swing.JComponent
 import javax.swing.JList
@@ -52,6 +53,9 @@ private val LOG = logger<TabStripAdapter>()
 private const val ANIMATION_MS = 220
 
 private const val HOVER_DELAY_MS = 400
+
+// Default of the ide.editor.tabs.fadeout.width registry key.
+private const val FADEOUT_WIDTH = 10
 
 internal data class StripView(
     val order: List<VirtualFile>,
@@ -99,6 +103,7 @@ internal class TabStripAdapter(
     private val badges = HashMap<String, OverflowBadge>()
     // Label parts changed for a compact chip: true = hidden, false = the title area squeezed to zero width.
     private val compacted = IdentityHashMap<Component, Boolean>()
+    private val compactLabels: MutableSet<Component> = Collections.newSetFromMap(IdentityHashMap())
     private var painter: GroupDecorationPainter? = null
 
     private val animations = IdentityHashMap<JComponent, WidthAnimation>()
@@ -246,10 +251,10 @@ internal class TabStripAdapter(
             .mapNotNull(layout::getLayoutComponent)
             .filter { it !== chip }
         val center = layout.getLayoutComponent(BorderLayout.CENTER)
-        val isCompact = others.any { compacted.containsKey(it) }
+        val east = layout.getLayoutComponent(BorderLayout.EAST).takeIf { it !== chip }
         // The title area is squeezed rather than hidden: the label paints a fade-out over a hidden or
         // too narrow title area, which would cover the chip (TabLabel.paintFadeout).
-        fun hideOthers() {
+        fun hideOthers(width: Int? = null) {
             for (c in others) {
                 if (compacted.containsKey(c)) continue
                 if (c === center && c is JComponent) {
@@ -260,21 +265,30 @@ internal class TabStripAdapter(
                     compacted[c] = true
                 }
             }
+            // The tab's hover background reaches to the close button, and a hidden one is not laid out.
+            east?.setLocation((width ?: naturalWidth(label)) - label.insets.right - east.width, east.y)
         }
         fun showOthers() {
             for (c in others) compacted.remove(c)?.let { hidden -> restore(c, hidden) }
         }
-        if (compact && !isCompact) {
-            if (!animate) return hideOthers()
-            hideOthers()
-            val target = naturalWidth(label)
-            showOthers()
-            animateWidth(label, target) { hideOthers() }
-        } else if (!compact && isCompact) {
-            val from = currentWidth(label)
-            showOthers()
-            if (animate) animateWidth(label, naturalWidth(label), from) {}
+        if (compact == label in compactLabels) {
+            if (compact && label !in animations) hideOthers()
+            return
         }
+        if (compact) compactLabels.add(label) else compactLabels.remove(label)
+        if (!animate) {
+            if (animations.remove(label) != null) label.preferredSize = null
+            return if (compact) hideOthers() else showOthers()
+        }
+        val from = currentWidth(label)
+        showOthers()
+        val full = naturalWidth(label)
+        val besideTitle = full - (center?.preferredSize?.width ?: 0)
+        hideOthers(from)
+        val target = if (compact) naturalWidth(label) else full
+        // Without room for the title, its fade-out and the close button would be painted over the chip.
+        val resize = { width: Int -> if (width - besideTitle < JBUI.scale(FADEOUT_WIDTH)) hideOthers(width) else showOthers() }
+        animateWidth(label, target, from, resize) { if (compact) hideOthers() else showOthers() }
     }
 
     // Firefox shows "+N" right after the group. It goes into the WEST slot of the next visible tab;
@@ -421,8 +435,13 @@ internal class TabStripAdapter(
     private fun detach(component: JComponent) {
         val parent: Container = component.parent ?: return
         parent.remove(component)
-        for (c in parent.components) {
-            compacted.remove(c)?.let { hidden -> restore(c, hidden) }
+        if (component is GroupChip) {
+            compactLabels.remove(parent)
+            if (animations[parent]?.resize != null) {
+                animations.remove(parent)
+                (parent as JComponent).preferredSize = null
+            }
+            for (c in parent.components) compacted.remove(c)?.let { hidden -> restore(c, hidden) }
         }
         parent.revalidate()
         parent.repaint()
@@ -431,7 +450,13 @@ internal class TabStripAdapter(
     // Tabs are animated by forcing the tab label's preferred width, which the tab layout uses for its
     // size, from the current width to the target, then clearing it again.
 
-    private class WidthAnimation(var from: Int, var to: Int, var start: Long, var onDone: () -> Unit) {
+    private class WidthAnimation(
+        val from: Int,
+        val to: Int,
+        val start: Long,
+        val resize: ((Int) -> Unit)?,
+        val onDone: () -> Unit,
+    ) {
         var current = from
     }
 
@@ -452,8 +477,15 @@ internal class TabStripAdapter(
         }
     }
 
-    private fun animateWidth(label: JComponent, to: Int, from: Int = currentWidth(label), onDone: () -> Unit) {
-        animations[label] = WidthAnimation(from, to, System.currentTimeMillis(), onDone)
+    private fun animateWidth(
+        label: JComponent,
+        to: Int,
+        from: Int = currentWidth(label),
+        resize: ((Int) -> Unit)? = null,
+        onDone: () -> Unit,
+    ) {
+        animations[label] = WidthAnimation(from, to, System.currentTimeMillis(), resize, onDone)
+        resize?.invoke(from)
         setWidth(label, from)
         if (!timer.isRunning) timer.start()
     }
@@ -484,6 +516,7 @@ internal class TabStripAdapter(
                 label.preferredSize = null
                 a.onDone()
             } else {
+                a.resize?.invoke(a.current)
                 setWidth(label, a.current)
             }
             label.revalidate()
