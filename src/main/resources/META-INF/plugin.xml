@@ -10,6 +10,7 @@
             <li>Right-click a tab and choose <b>Add Tab to New Group</b>, then name the group and pick a color.</li>
             <li>Click the group label to collapse or expand the group. Collapsed tabs stay open, including unsaved
                 changes; the selected tab stays visible until you switch away.</li>
+            <li>Hover the label of a collapsed group to list its tabs, and click one to open it.</li>
             <li>Drag tabs into or out of a group, or drag the group label to move the whole group.</li>
             <li>Right-click the label to rename, recolor, copy the file paths, ungroup, save and close, or delete
                 the group.</li>

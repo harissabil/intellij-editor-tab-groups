@@ -12,6 +12,7 @@ Named, colored, collapsible groups for editor tabs in IntelliJ-based IDEs.
 
 - Right-click a tab and choose **Add Tab to New Group**, or **Add Tab to Group** to join an existing one.
 - Click a group's label to collapse or expand it. Collapsed tabs stay open.
+- Hover a collapsed group's label to list its tabs, and click one to open it.
 - Drag tabs into or out of a group, or drag the label to move the whole group.
 - Right-click the label to rename, recolor, ungroup, save and close, or delete the group.
 - Reopen a saved group from **Reopen Saved Tab Group** in the tab context menu.
