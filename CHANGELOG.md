@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.2.0-beta] - 2026-12-22
+
 ### Added
 
 - Hover a collapsed group's label to list its tabs, and click one to open it
@@ -45,7 +47,8 @@
 - Reopen Saved Tab Group for groups that were saved and closed
 - Separate groups per editor split, kept across IDE restarts
 
-[Unreleased]: https://github.com/harissabil/intellij-editor-tab-groups/compare/0.1.3-beta...HEAD
+[Unreleased]: https://github.com/harissabil/intellij-editor-tab-groups/compare/0.2.0-beta...HEAD
+[0.2.0-beta]: https://github.com/harissabil/intellij-editor-tab-groups/compare/0.1.3-beta...0.2.0-beta
 [0.1.3-beta]: https://github.com/harissabil/intellij-editor-tab-groups/compare/0.1.2-beta...0.1.3-beta
 [0.1.2-beta]: https://github.com/harissabil/intellij-editor-tab-groups/compare/0.1.1-beta...0.1.2-beta
 [0.1.1-beta]: https://github.com/harissabil/intellij-editor-tab-groups/compare/0.1.0-beta...0.1.1-beta
