@@ -4,7 +4,7 @@
 [![Version](https://img.shields.io/jetbrains/plugin/v/35580.svg)](https://plugins.jetbrains.com/plugin/35580)
 [![Downloads](https://img.shields.io/jetbrains/plugin/d/35580.svg)](https://plugins.jetbrains.com/plugin/35580)
 
-Named, colored, collapsible groups for editor tabs in IntelliJ-based IDEs.
+Group editor tabs into named, colored groups that you can collapse and expand right in the tab bar, like in web browsers. Works in IntelliJ-based IDEs, including Android Studio.
 
 ![Two groups in the tab bar](.github/readme/expanded.png)
 

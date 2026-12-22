@@ -5,7 +5,7 @@
     <vendor url="https://github.com/harissabil">harissabil</vendor>
     <description><![CDATA[
         <p>Group editor tabs into named, colored groups that you can collapse and expand right in the tab bar,
-        the way tab groups work in web browsers.</p>
+        like in web browsers.</p>
         <ul>
             <li>Right-click a tab and choose <b>Add Tab to New Group</b>, or <b>Add Tab to Group</b> to join an existing one.</li>
             <li>Click a group's label to collapse or expand it. Collapsed tabs stay open.</li>
@@ -14,7 +14,6 @@
             <li>Right-click the label to rename, recolor, ungroup, save and close, or delete the group.</li>
             <li>Reopen a saved group from <b>Reopen Saved Tab Group</b> in the tab context menu.</li>
         </ul>
-        <p>Works in IntelliJ-based IDEs, including Android Studio.</p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
