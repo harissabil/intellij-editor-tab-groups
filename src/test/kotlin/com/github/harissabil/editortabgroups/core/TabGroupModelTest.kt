@@ -194,6 +194,36 @@ class TabGroupModelTest {
     }
 
     @Test
+    fun `dropping a tab right after a collapsed group stays outside`() {
+        val m = TabGroupModel()
+        val g = m.createGroup(listOf("a", "b"))!!
+        m.setCollapsed(g.id, true)
+        m.onTabMoved("x", listOf("a", "b", "x", "y"), oldStrip = listOf("a", "b", "y", "x"))
+        assertNull(m.groupOf("x"))
+        assertEquals(listOf("a", "b"), m.group(g.id)!!.files)
+    }
+
+    @Test
+    fun `a tab dropped between the hidden members of a collapsed group ends up after it`() {
+        val m = TabGroupModel()
+        val g = m.createGroup(listOf("a", "b"))!!
+        m.setCollapsed(g.id, true)
+        val strip = listOf("a", "x", "b")
+        m.onTabMoved("x", strip, oldStrip = listOf("x", "a", "b"))
+        assertNull(m.groupOf("x"))
+        assertEquals(listOf("a", "b", "x"), m.arrange(strip))
+    }
+
+    @Test
+    fun `dragging a tab over a collapsed one-tab group from the right stays outside`() {
+        val m = TabGroupModel()
+        val g = m.createGroup(listOf("a"))!!
+        m.setCollapsed(g.id, true)
+        m.onTabMoved("x", listOf("x", "a"), oldStrip = listOf("a", "x"))
+        assertNull(m.groupOf("x"))
+    }
+
+    @Test
     fun `dropping a tab in front of the first member stays outside`() {
         create("a", "b")
         model.onTabMoved("x", listOf("x", "a", "b"))
