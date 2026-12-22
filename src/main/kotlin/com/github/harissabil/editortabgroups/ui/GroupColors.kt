@@ -7,8 +7,6 @@ import com.intellij.util.ui.JBUI
 import java.awt.Color
 import java.awt.Component
 import java.awt.Graphics
-import java.awt.Graphics2D
-import java.awt.RenderingHints
 import javax.swing.Icon
 
 internal object GroupColors {
@@ -33,14 +31,9 @@ internal object GroupColors {
 
     private class SwatchIcon(private val color: TabGroupColor, private val size: Int) : Icon {
         override fun paintIcon(c: Component?, g: Graphics, x: Int, y: Int) {
-            val g2 = g.create() as Graphics2D
-            try {
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-                g2.color = chip(color)
-                val s = JBUI.scale(size)
-                g2.fillOval(x, y, s, s)
-            } finally {
-                g2.dispose()
+            g.paintSmooth {
+                it.color = chip(color)
+                it.fillOval(x, y, iconWidth, iconHeight)
             }
         }
 

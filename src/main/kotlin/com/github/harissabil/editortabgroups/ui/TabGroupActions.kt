@@ -13,15 +13,18 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.fileEditor.ex.FileEditorManagerEx
 import com.intellij.openapi.fileEditor.impl.EditorWindow
+import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 
 internal data class TabContext(val project: Project, val window: EditorWindow, val file: VirtualFile?) {
     val service: TabGroupsService get() = TabGroupsService.getInstance(project)
+    val group: TabGroup? get() = file?.let { service.groupOf(window, it) }
+    val isPinned: Boolean get() = file != null && window.isFilePinned(file)
 
     companion object {
-        /** From the tab popup, or the current window and its selected file elsewhere. */
+        /** The clicked tab, or the selected one when the action is run from elsewhere. */
         fun of(e: AnActionEvent): TabContext? {
             val project = e.project ?: return null
             val window = e.getData(EditorWindow.DATA_KEY)
@@ -35,19 +38,14 @@ internal data class TabContext(val project: Project, val window: EditorWindow, v
 
 internal fun groupName(group: TabGroup): String = group.label.ifEmpty { TabGroupsBundle.message("group.name.default") }
 
-internal fun openEditorAfterCreate(ctx: TabContext, groupId: String) {
-    ApplicationManager.getApplication().invokeLater({
-        GroupEditorPopup.show(
-            ctx.project,
-            ctx.window,
-            groupId,
-            ctx.service.chip(ctx.window, groupId),
-            createMode = true
-        )
-    }, ModalityState.nonModal(), ctx.project.disposed)
-}
+private fun showEditor(ctx: TabContext, groupId: String, createMode: Boolean) =
+    GroupEditorPopup.show(ctx.project, ctx.window, groupId, ctx.service.chip(ctx.window, groupId), createMode)
 
-private fun isPinned(ctx: TabContext): Boolean = ctx.file?.let { ctx.window.isFilePinned(it) } ?: false
+private fun createGroup(ctx: TabContext, file: VirtualFile) {
+    val id = ctx.service.createGroup(ctx.window, listOf(file)) ?: return
+    ApplicationManager.getApplication()
+        .invokeLater({ showEditor(ctx, id, createMode = true) }, ModalityState.nonModal(), ctx.project.disposed)
+}
 
 class AddTabToNewGroupAction : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.EDT
@@ -55,19 +53,16 @@ class AddTabToNewGroupAction : DumbAwareAction() {
     override fun update(e: AnActionEvent) {
         val ctx = TabContext.of(e)
         e.presentation.isEnabledAndVisible =
-            ctx?.file != null && !isPinned(ctx) && ctx.service.groups(ctx.window).isEmpty()
+            ctx?.file != null && !ctx.isPinned && ctx.service.groups(ctx.window).isEmpty()
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val ctx = TabContext.of(e) ?: return
-        val file = ctx.file ?: return
-        val id = ctx.service.createGroup(ctx.window, listOf(file)) ?: return
-        openEditorAfterCreate(ctx, id)
+        createGroup(ctx, ctx.file ?: return)
     }
 }
 
-/** "Add Tab to Group" submenu: New Group, then the window's other groups. */
-class AddTabToGroupMenu : ActionGroup(), com.intellij.openapi.project.DumbAware {
+class AddTabToGroupMenu : ActionGroup(), DumbAware {
     init {
         isPopup = true
     }
@@ -77,82 +72,55 @@ class AddTabToGroupMenu : ActionGroup(), com.intellij.openapi.project.DumbAware 
     override fun update(e: AnActionEvent) {
         val ctx = TabContext.of(e)
         e.presentation.isEnabledAndVisible =
-            ctx?.file != null && !isPinned(ctx) && ctx.service.groups(ctx.window).isNotEmpty()
+            ctx?.file != null && !ctx.isPinned && ctx.service.groups(ctx.window).isNotEmpty()
     }
 
     override fun getChildren(e: AnActionEvent?): Array<AnAction> {
         val ctx = e?.let(TabContext::of) ?: return emptyArray()
         val file = ctx.file ?: return emptyArray()
-        val current = ctx.service.groupOf(ctx.window, file)?.id
-        val others = ctx.service.groups(ctx.window).filter { it.id != current }
-        val newGroup = DumbAwareAction.create(TabGroupsBundle.message("action.new.group")) {
-            ctx.service.createGroup(ctx.window, listOf(file))?.let { openEditorAfterCreate(ctx, it) }
-        }
+        val others = ctx.service.groups(ctx.window) - setOfNotNull(ctx.group)
+        val newGroup = DumbAwareAction.create(TabGroupsBundle.message("action.new.group")) { createGroup(ctx, file) }
         val joins = others.map { group ->
             object : DumbAwareAction(groupName(group), null, GroupColors.icon(group.color)) {
                 override fun actionPerformed(e: AnActionEvent) =
                     ctx.service.addToGroup(ctx.window, group.id, listOf(file))
             }
         }
-        return if (joins.isEmpty()) arrayOf(newGroup) else arrayOf(
-            newGroup,
-            Separator.getInstance(),
-            *joins.toTypedArray()
-        )
+        if (joins.isEmpty()) return arrayOf(newGroup)
+        return arrayOf(newGroup, Separator.getInstance(), *joins.toTypedArray())
     }
 }
 
-class RemoveTabFromGroupAction : DumbAwareAction() {
+/** An action on the group of the current tab. */
+abstract class CurrentGroupAction : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.EDT
 
     override fun update(e: AnActionEvent) {
-        val ctx = TabContext.of(e)
-        e.presentation.isEnabledAndVisible = ctx?.file?.let { ctx.service.groupOf(ctx.window, it) } != null
+        e.presentation.isEnabledAndVisible = TabContext.of(e)?.group != null
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val ctx = TabContext.of(e) ?: return
+        perform(ctx, ctx.group ?: return)
+    }
+
+    internal abstract fun perform(ctx: TabContext, group: TabGroup)
+}
+
+class RemoveTabFromGroupAction : CurrentGroupAction() {
+    override fun perform(ctx: TabContext, group: TabGroup) =
         ctx.service.removeFromGroup(ctx.window, listOfNotNull(ctx.file))
-    }
 }
 
-class ToggleTabGroupAction : DumbAwareAction() {
-    override fun getActionUpdateThread() = ActionUpdateThread.EDT
-
-    override fun update(e: AnActionEvent) {
-        val ctx = TabContext.of(e)
-        e.presentation.isEnabledAndVisible = ctx?.file?.let { ctx.service.groupOf(ctx.window, it) } != null
-    }
-
-    override fun actionPerformed(e: AnActionEvent) {
-        val ctx = TabContext.of(e) ?: return
-        val group = ctx.file?.let { ctx.service.groupOf(ctx.window, it) } ?: return
-        ctx.service.toggleCollapsed(ctx.window, group.id)
-    }
+class ToggleTabGroupAction : CurrentGroupAction() {
+    override fun perform(ctx: TabContext, group: TabGroup) = ctx.service.toggleCollapsed(ctx.window, group.id)
 }
 
-class ManageTabGroupAction : DumbAwareAction() {
-    override fun getActionUpdateThread() = ActionUpdateThread.EDT
-
-    override fun update(e: AnActionEvent) {
-        val ctx = TabContext.of(e)
-        e.presentation.isEnabledAndVisible = ctx?.file?.let { ctx.service.groupOf(ctx.window, it) } != null
-    }
-
-    override fun actionPerformed(e: AnActionEvent) {
-        val ctx = TabContext.of(e) ?: return
-        val group = ctx.file?.let { ctx.service.groupOf(ctx.window, it) } ?: return
-        GroupEditorPopup.show(
-            ctx.project,
-            ctx.window,
-            group.id,
-            ctx.service.chip(ctx.window, group.id),
-            createMode = false
-        )
-    }
+class ManageTabGroupAction : CurrentGroupAction() {
+    override fun perform(ctx: TabContext, group: TabGroup) = showEditor(ctx, group.id, createMode = false)
 }
 
-class ReopenSavedGroupMenu : ActionGroup(), com.intellij.openapi.project.DumbAware {
+class ReopenSavedGroupMenu : ActionGroup(), DumbAware {
     init {
         isPopup = true
     }
@@ -177,7 +145,7 @@ class ReopenSavedGroupMenu : ActionGroup(), com.intellij.openapi.project.DumbAwa
             }
         }
         val forget = object : ActionGroup(TabGroupsBundle.message("action.forget.saved"), true),
-            com.intellij.openapi.project.DumbAware {
+            DumbAware {
             override fun getChildren(e: AnActionEvent?): Array<AnAction> = saved.map { s ->
                 object : DumbAwareAction(groupName(s.group), null, GroupColors.icon(s.group.color)) {
                     override fun actionPerformed(e: AnActionEvent) = ctx.service.forgetSaved(s.group.id)

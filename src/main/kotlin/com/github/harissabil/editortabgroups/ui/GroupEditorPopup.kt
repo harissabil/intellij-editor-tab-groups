@@ -18,11 +18,11 @@ import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import java.awt.BasicStroke
 import java.awt.BorderLayout
+import java.awt.Color
 import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Graphics
-import java.awt.Graphics2D
-import java.awt.RenderingHints
+import java.awt.GridLayout
 import java.awt.datatransfer.StringSelection
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
@@ -34,7 +34,7 @@ import javax.swing.JPanel
 import javax.swing.KeyStroke
 import javax.swing.event.DocumentEvent
 
-/** Group panel, laid out like Firefox's. In create mode Escape cancels and ungroups, as in Firefox. */
+/** The group panel. In create mode, Escape ungroups the new group again. */
 internal object GroupEditorPopup {
     private val deleteForeground = JBColor(0xC94F4F, 0xE88080)
 
@@ -50,7 +50,15 @@ internal object GroupEditorPopup {
             border = JBUI.Borders.empty(14, 12, 10, 12)
         }
 
-        fun add(c: JComponent) = c.also { it.alignmentX = JComponent.LEFT_ALIGNMENT; panel.add(it) }
+        fun add(c: JComponent) {
+            c.alignmentX = JComponent.LEFT_ALIGNMENT
+            panel.add(c)
+        }
+
+        fun addAction(text: String, foreground: Color? = null, action: () -> Unit) = add(MenuRow(text, foreground) {
+            close()
+            action()
+        })
 
         if (createMode) {
             add(JBLabel(TabGroupsBundle.message("editor.title.create")).apply {
@@ -59,14 +67,17 @@ internal object GroupEditorPopup {
             })
         }
 
-        val dots = JPanel(java.awt.GridLayout(1, TabGroupColor.entries.size, 0, 0)).apply {
+        val dots = JPanel(GridLayout(1, TabGroupColor.entries.size, 0, 0)).apply {
             isOpaque = false
             border = JBUI.Borders.emptyBottom(12)
         }
         TabGroupColor.entries.forEach { color ->
             dots.add(ColorDot(color, color == group.color) {
                 service.setColor(window, groupId, color)
-                dots.components.filterIsInstance<ColorDot>().forEach { it.selected = it.color == color; it.repaint() }
+                dots.components.filterIsInstance<ColorDot>().forEach {
+                    it.selected = it.color == color
+                    it.repaint()
+                }
             })
         }
         add(dots)
@@ -87,43 +98,35 @@ internal object GroupEditorPopup {
             add(JPanel(BorderLayout()).apply {
                 isOpaque = false
                 border = JBUI.Borders.emptyTop(2)
-                add(
-                    JButton(TabGroupsBundle.message("editor.done")).apply { addActionListener { close() } },
-                    BorderLayout.EAST
-                )
+                val done = JButton(TabGroupsBundle.message("editor.done"))
+                done.addActionListener { close() }
+                add(done, BorderLayout.EAST)
             })
         } else {
             val paths = group.files.mapNotNull { VirtualFileManager.getInstance().findFileByUrl(it)?.path }
             if (paths.isNotEmpty()) {
-                add(MenuRow(TabGroupsBundle.message("editor.action.copy.paths", paths.size)) {
-                    close()
-                    CopyPasteManager.getInstance()
-                        .setContents(StringSelection(paths.joinToString("\n") { FileUtil.toSystemDependentName(it) }))
-                })
+                addAction(TabGroupsBundle.message("editor.action.copy.paths", paths.size)) {
+                    val text = paths.joinToString("\n") { FileUtil.toSystemDependentName(it) }
+                    CopyPasteManager.getInstance().setContents(StringSelection(text))
+                }
             }
-            add(MenuRow(TabGroupsBundle.message("editor.action.save")) {
-                close(); service.saveAndCloseGroup(
-                window,
-                groupId
-            )
-            })
-            add(MenuRow(TabGroupsBundle.message("editor.action.ungroup")) { close(); service.ungroup(window, groupId) })
-            add(
-                MenuRow(
-                    TabGroupsBundle.message("editor.action.delete"),
-                    deleteForeground
-                ) { close(); service.deleteGroup(window, groupId) })
+            addAction(TabGroupsBundle.message("editor.action.save")) { service.saveAndCloseGroup(window, groupId) }
+            addAction(TabGroupsBundle.message("editor.action.ungroup")) { service.ungroup(window, groupId) }
+            addAction(TabGroupsBundle.message("editor.action.delete"), deleteForeground) {
+                service.deleteGroup(window, groupId)
+            }
         }
 
-        panel.registerKeyboardAction(
-            { close() },
-            KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0),
-            JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT
+        fun onKey(key: Int, action: () -> Unit) = panel.registerKeyboardAction(
+            { action() },
+            KeyStroke.getKeyStroke(key, 0),
+            JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT,
         )
-        panel.registerKeyboardAction({
+        onKey(KeyEvent.VK_ENTER) { close() }
+        onKey(KeyEvent.VK_ESCAPE) {
             cancelCreation = createMode
             popup?.cancel()
-        }, KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+        }
 
         popup = JBPopupFactory.getInstance()
             .createComponentPopupBuilder(panel, nameField)
@@ -138,12 +141,14 @@ internal object GroupEditorPopup {
                 true
             }
             .createPopup()
-        if (anchor != null && anchor.isShowing) popup.showUnderneathOf(anchor) else popup.showCenteredInCurrentWindow(
-            project
-        )
+        if (anchor != null && anchor.isShowing) {
+            popup.showUnderneathOf(anchor)
+        } else {
+            popup.showCenteredInCurrentWindow(project)
+        }
     }
 
-    private class MenuRow(text: String, foreground: java.awt.Color? = null, private val onClick: () -> Unit) :
+    private class MenuRow(text: String, foreground: Color?, private val onClick: () -> Unit) :
         JBLabel(text) {
         private var hovered = false
 
@@ -154,11 +159,13 @@ internal object GroupEditorPopup {
             cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
             addMouseListener(object : MouseAdapter() {
                 override fun mouseEntered(e: MouseEvent) {
-                    hovered = true; repaint()
+                    hovered = true
+                    repaint()
                 }
 
                 override fun mouseExited(e: MouseEvent) {
-                    hovered = false; repaint()
+                    hovered = false
+                    repaint()
                 }
 
                 override fun mouseReleased(e: MouseEvent) {
@@ -169,13 +176,9 @@ internal object GroupEditorPopup {
 
         override fun paintComponent(g: Graphics) {
             if (hovered) {
-                val g2 = g.create() as Graphics2D
-                try {
-                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-                    g2.color = UIUtil.getListSelectionBackground(false)
-                    g2.fillRoundRect(0, 0, width, height, JBUI.scale(6), JBUI.scale(6))
-                } finally {
-                    g2.dispose()
+                g.paintSmooth {
+                    it.color = UIUtil.getListSelectionBackground(false)
+                    it.fillRoundRect(0, 0, width, height, JBUI.scale(6), JBUI.scale(6))
                 }
             }
             super.paintComponent(g)
@@ -196,24 +199,14 @@ internal object GroupEditorPopup {
 
         override fun getPreferredSize() = Dimension(JBUI.scale(30), JBUI.scale(32))
 
-        override fun paintComponent(g: Graphics) {
-            val g2 = g.create() as Graphics2D
-            try {
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-                val c = GroupColors.chip(color)
-                val dot = JBUI.scale(16)
-                val x = (width - dot) / 2
-                val y = (height - dot) / 2
-                g2.color = c
-                g2.fillOval(x, y, dot, dot)
-                if (selected) {
-                    val stroke = JBUI.scale(2).toFloat()
-                    val ring = dot + JBUI.scale(8)
-                    g2.stroke = BasicStroke(stroke)
-                    g2.drawOval((width - ring) / 2, (height - ring) / 2, ring, ring)
-                }
-            } finally {
-                g2.dispose()
+        override fun paintComponent(g: Graphics) = g.paintSmooth { g2 ->
+            g2.color = GroupColors.chip(color)
+            val dot = JBUI.scale(16)
+            g2.fillOval((width - dot) / 2, (height - dot) / 2, dot, dot)
+            if (selected) {
+                val ring = dot + JBUI.scale(8)
+                g2.stroke = BasicStroke(JBUI.scale(2).toFloat())
+                g2.drawOval((width - ring) / 2, (height - ring) / 2, ring, ring)
             }
         }
     }

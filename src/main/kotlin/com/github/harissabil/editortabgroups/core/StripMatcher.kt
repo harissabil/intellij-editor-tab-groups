@@ -5,9 +5,9 @@ data class StripSnapshot(
     val groups: List<TabGroup>,
 )
 
-/** Matches saved strips to restored editor windows by shared files, largest overlap first. */
+/** Matches saved strips to editor windows by shared files, largest overlap first. */
 object StripMatcher {
-    /** Returns snapshot index to live strip id. */
+    /** Maps snapshot indexes to live strip ids. */
     fun match(snapshots: List<StripSnapshot>, live: List<Pair<String, List<String>>>): Map<Int, String> {
         data class Candidate(val snapshot: Int, val live: Int, val score: Int)
 

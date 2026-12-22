@@ -3,6 +3,7 @@ package com.github.harissabil.editortabgroups.platform
 import com.github.harissabil.editortabgroups.core.TabGroupColor
 import com.github.harissabil.editortabgroups.ui.GroupChip
 import com.github.harissabil.editortabgroups.ui.OverflowBadge
+import com.github.harissabil.editortabgroups.ui.paintSmooth
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileEditor.impl.EditorWindow
@@ -29,11 +30,9 @@ import java.awt.Container
 import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Graphics
-import java.awt.Graphics2D
 import java.awt.MouseInfo
 import java.awt.Point
 import java.awt.Rectangle
-import java.awt.RenderingHints
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.util.Collections
@@ -54,7 +53,7 @@ private const val ANIMATION_MS = 220
 
 private const val HOVER_DELAY_MS = 400
 
-// Default of the ide.editor.tabs.fadeout.width registry key.
+// Default of the registry key ide.editor.tabs.fadeout.width.
 private const val FADEOUT_WIDTH = 10
 
 internal data class StripView(
@@ -70,21 +69,16 @@ internal data class ChipView(
     val collapsed: Boolean,
     val carrier: VirtualFile,
     val members: Set<VirtualFile>,
-    /** The carrier shows only the chip. */
+    /** The carrier tab shows only the chip. */
     val compact: Boolean,
     val overflow: Int,
 )
 
 /**
- * All access to editor tab strip internals goes through this class.
+ * Everything that depends on the inner workings of the editor tab strip.
  *
- * Tested with IntelliJ IDEA 2026.1.4 (IU-261.26222.65) and Android Studio 2026.1.4 (AI-261.26222.65.2614).
- *
- * - Collapsing uses [TabInfo.isHidden], which the platform otherwise only uses during tab drag-out.
- *   Hidden tabs keep their editors open.
- * - The tab label returned by [JBTabs.getTabLabel] is assumed to be a [BorderLayout] container. The chip
- *   goes into its WEST slot (EAST when the close button is on the left).
- * - The group line is painted on the glass pane.
+ * - Collapsed tabs are hidden with [TabInfo.isHidden], which keeps their editors open.
+ * - Tab labels are expected to use a [BorderLayout]. The chip takes the free side slot.
  */
 internal class TabStripAdapter(
     val window: EditorWindow,
@@ -101,6 +95,7 @@ internal class TabStripAdapter(
 
     private val chips = HashMap<String, GroupChip>()
     private val badges = HashMap<String, OverflowBadge>()
+
     // Label parts changed for a compact chip: true = hidden, false = the title area squeezed to zero width.
     private val compacted = IdentityHashMap<Component, Boolean>()
     private val compactLabels: MutableSet<Component> = Collections.newSetFromMap(IdentityHashMap())
@@ -138,13 +133,12 @@ internal class TabStripAdapter(
 
     fun pinnedFiles(): Set<VirtualFile> = tabs.tabs.filter { it.isPinned }.mapNotNull(::fileOf).toSet()
 
-    // JBTabs has no selection when a hidden tab was opened from elsewhere; the window still knows it.
+    // JBTabs has no selection after a hidden tab is opened, but the window does.
     fun selectedFile(): VirtualFile? = window.selectedFile
 
     fun chip(groupId: String): GroupChip? = chips[groupId]?.takeIf { it.isShowing }
 
     fun reorder(order: List<VirtualFile>) {
-        // sortVisible leaves hidden tabs out
         val hidden = tabs.tabs.filter { it.isHidden }
         hidden.forEach { it.isHidden = false }
         sortVisible(order)
@@ -171,8 +165,7 @@ internal class TabStripAdapter(
             val hide = info !== selectedInfo && fileOf(info) in view.hidden
             if (animate) animateHidden(info, hide) else if (info.isHidden != hide) info.isHidden = hide
         }
-        // The strip remembers one index per hidden tab, taken as each was hidden, so tabs shown again can
-        // come back in any order.
+        // JBTabs can bring hidden tabs back in any order.
         val visible = visibleFiles()
         if (visible != view.order.filter(visible.toSet()::contains)) sortVisible(view.order)
         if (selectedInfo != null && tabs.selectedInfo !== selectedInfo) {
@@ -252,8 +245,7 @@ internal class TabStripAdapter(
             .filter { it !== chip }
         val center = layout.getLayoutComponent(BorderLayout.CENTER)
         val east = layout.getLayoutComponent(BorderLayout.EAST).takeIf { it !== chip }
-        // The title area is squeezed rather than hidden: the label paints a fade-out over a hidden or
-        // too narrow title area, which would cover the chip (TabLabel.paintFadeout).
+        // The title is squeezed, not hidden. TabLabel.paintFadeout would draw over the chip otherwise.
         fun hideOthers(width: Int? = null) {
             for (c in others) {
                 if (compacted.containsKey(c)) continue
@@ -265,7 +257,7 @@ internal class TabStripAdapter(
                     compacted[c] = true
                 }
             }
-            // The tab's hover background reaches to the close button, and a hidden one is not laid out.
+            // The hover background ends at the close button, even at a hidden one.
             east?.setLocation((width ?: naturalWidth(label)) - label.insets.right - east.width, east.y)
         }
         fun showOthers() {
@@ -286,13 +278,14 @@ internal class TabStripAdapter(
         val besideTitle = full - (center?.preferredSize?.width ?: 0)
         hideOthers(from)
         val target = if (compact) naturalWidth(label) else full
-        // Without room for the title, its fade-out and the close button would be painted over the chip.
-        val resize = { width: Int -> if (width - besideTitle < JBUI.scale(FADEOUT_WIDTH)) hideOthers(width) else showOthers() }
+        val resize = { width: Int ->
+            val titleFits = width - besideTitle >= JBUI.scale(FADEOUT_WIDTH)
+            if (titleFits) showOthers() else hideOthers(width)
+        }
         animateWidth(label, target, from, resize) { if (compact) hideOthers() else showOthers() }
     }
 
-    // Firefox shows "+N" right after the group. It goes into the WEST slot of the next visible tab;
-    // when there is none or the slot is taken, the chip shows the count instead.
+    // The badge sits in the tab after the group. The chip shows the count when there is no room for it.
     private fun renderBadges(views: List<ChipView>, all: List<TabInfo>) {
         val placed = HashSet<String>()
         for (view in views) {
@@ -357,8 +350,7 @@ internal class TabStripAdapter(
         painter?.dropMarker = null
     }
 
-    // Runs before IntelliJ's tab drag (MouseDragHelper, weight 2) and consumes events on chips, so pressing
-    // a chip never drags its tab.
+    // Weight 1 runs before the IDE's MouseDragHelper (weight 2), so pressing a chip never drags its tab.
     private inner class ChipMouse : MouseAdapter(), Weighted {
         private var pressed: GroupChip? = null
         private var pressPoint: Point? = null
@@ -366,7 +358,6 @@ internal class TabStripAdapter(
 
         override fun getWeight(): Double = 1.0
 
-        // Only the part of a chip Swing shows counts: overflowing tabs are laid out with zero size.
         private fun chipAt(e: MouseEvent): GroupChip? = chips.values.firstOrNull { chip ->
             chip.isShowing && Point(e.locationOnScreen).let {
                 SwingUtilities.convertPointFromScreen(it, chip)
@@ -447,9 +438,7 @@ internal class TabStripAdapter(
         parent.repaint()
     }
 
-    // Tabs are animated by forcing the tab label's preferred width, which the tab layout uses for its
-    // size, from the current width to the target, then clearing it again.
-
+    // The tab layout sizes labels by their preferred width, so forcing that width animates them.
     private class WidthAnimation(
         val from: Int,
         val to: Int,
@@ -521,7 +510,7 @@ internal class TabStripAdapter(
             }
             label.revalidate()
         }
-        // lay out now rather than on the next revalidation pass, so every frame shows
+        // Validating now makes every frame show.
         val component = tabs.component
         component.revalidate()
         component.validate()
@@ -529,14 +518,10 @@ internal class TabStripAdapter(
         if (animations.isEmpty()) timer.stop()
     }
 
-    // Like Firefox: resting on a collapsed group's chip lists its tabs, and picking one opens it.
-
     private class MemberItem(val file: VirtualFile, val info: TabInfo, val current: Boolean)
 
-    // Rendered like the editor's own list of hidden tabs: the tab's colored title, and every icon but the
-    // open tab's dimmed as in the tab bar. Rows are roomier, like the browser's group panel.
+    // Matches the IDE's own list of hidden tabs, where only the open tab's icon is not dimmed.
     private class MemberRenderer : JPanel(BorderLayout()), ListCellRenderer<MemberItem> {
-        // SimpleColoredComponent pads itself; the row's padding lives on the panel instead.
         private val title = SimpleColoredComponent().apply {
             ipad = JBUI.emptyInsets()
             iconTextGap = JBUI.scale(8)
@@ -570,14 +555,10 @@ internal class TabStripAdapter(
 
         override fun paintComponent(g: Graphics) {
             val color = if (hovered) JBUI.CurrentTheme.List.Selection.background(true) else tabColor ?: return
-            val g2 = g.create() as Graphics2D
-            try {
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-                g2.color = color
+            g.paintSmooth {
+                it.color = color
                 val arc = JBUI.scale(8)
-                g2.fillRoundRect(0, JBUI.scale(1), width, height - JBUI.scale(2), arc, arc)
-            } finally {
-                g2.dispose()
+                it.fillRoundRect(0, JBUI.scale(1), width, height - JBUI.scale(2), arc, arc)
             }
         }
     }
@@ -644,7 +625,6 @@ internal class TabStripAdapter(
         mouseOutTimer.restart()
     }
 
-    // The chip, the list and the gap between them count as inside.
     private fun closeIfMouseOut() {
         val chip = memberPopupChip ?: return mouseOutTimer.stop()
         val popup = memberPopup ?: return mouseOutTimer.stop()
