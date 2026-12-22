@@ -2,59 +2,25 @@ package com.github.harissabil.editortabgroups.platform
 
 import com.github.harissabil.editortabgroups.core.TabGroupColor
 import com.github.harissabil.editortabgroups.ui.GroupChip
+import com.github.harissabil.editortabgroups.ui.GroupTabList
 import com.github.harissabil.editortabgroups.ui.OverflowBadge
-import com.github.harissabil.editortabgroups.ui.paintSmooth
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileEditor.impl.EditorWindow
-import com.intellij.openapi.ui.popup.JBPopup
-import com.intellij.openapi.ui.popup.JBPopupFactory
-import com.intellij.openapi.ui.popup.JBPopupListener
-import com.intellij.openapi.ui.popup.LightweightWindowEvent
-import com.intellij.openapi.util.IconLoader
-import com.intellij.openapi.util.Weighted
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.IdeGlassPaneUtil
-import com.intellij.ui.SimpleColoredComponent
-import com.intellij.ui.awt.RelativePoint
-import com.intellij.ui.components.JBList
 import com.intellij.ui.tabs.JBTabs
 import com.intellij.ui.tabs.JBTabsEx
 import com.intellij.ui.tabs.TabInfo
 import com.intellij.ui.tabs.TabsListener
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
-import java.awt.Color
-import java.awt.Component
-import java.awt.Container
-import java.awt.Cursor
-import java.awt.Dimension
-import java.awt.Graphics
-import java.awt.MouseInfo
 import java.awt.Point
 import java.awt.Rectangle
-import java.awt.event.MouseAdapter
-import java.awt.event.MouseEvent
-import java.util.Collections
-import java.util.IdentityHashMap
 import javax.swing.JComponent
-import javax.swing.JList
-import javax.swing.JPanel
-import javax.swing.ListCellRenderer
-import javax.swing.ListSelectionModel
 import javax.swing.SwingUtilities
-import javax.swing.Timer
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 private val LOG = logger<TabStripAdapter>()
-
-private const val ANIMATION_MS = 220
-
-private const val HOVER_DELAY_MS = 400
-
-// Default of the registry key ide.editor.tabs.fadeout.width.
-private const val FADEOUT_WIDTH = 10
 
 internal data class StripView(
     val order: List<VirtualFile>,
@@ -95,22 +61,13 @@ internal class TabStripAdapter(
 
     private val chips = HashMap<String, GroupChip>()
     private val badges = HashMap<String, OverflowBadge>()
-
-    // Label parts changed for a compact chip: true = hidden, false = the title area squeezed to zero width.
-    private val compacted = IdentityHashMap<Component, Boolean>()
-    private val compactLabels: MutableSet<Component> = Collections.newSetFromMap(IdentityHashMap())
     private var painter: GroupDecorationPainter? = null
-
-    private val animations = IdentityHashMap<JComponent, WidthAnimation>()
-    private val timer = Timer(1000 / 60) { stepAnimations() }
     private var rendered = false
+    private var members: Map<String, Set<VirtualFile>> = emptyMap()
 
-    private var chipViews: Map<String, ChipView> = emptyMap()
-    private var hoverChip: GroupChip? = null
-    private val hoverTimer = Timer(HOVER_DELAY_MS) { showMemberList() }.apply { isRepeats = false }
-    private val mouseOutTimer = Timer(100) { closeIfMouseOut() }
-    private var memberPopup: JBPopup? = null
-    private var memberPopupChip: GroupChip? = null
+    private val animator = WidthAnimator { tabs.component }
+    private val compactLabels = CompactLabels(animator)
+    private val tabList = GroupTabList(::itemsOf, chipCallbacks::openMember)
 
     init {
         tabs.addListener(object : TabsListener {
@@ -172,9 +129,9 @@ internal class TabStripAdapter(
             tabs.select(selectedInfo, false)
         }
 
-        chipViews = view.chips.associateBy { it.groupId }
-        memberPopupChip?.let { if (chipViews[it.groupId]?.collapsed != true) closeMemberList() }
+        members = view.chips.associate { it.groupId to it.members }
         renderChips(view.chips, all, animate)
+        tabList.closeIfOutdated()
         renderBadges(view.chips, all)
         renderDecorations(view.chips, all)
 
@@ -228,61 +185,9 @@ internal class TabStripAdapter(
                 }
                 label.add(chip, slot)
             }
-            setCompact(label, layout, chip, view.compact, animate)
+            compactLabels.update(label, chip, view.compact, animate)
             label.revalidate()
         }
-    }
-
-    private fun setCompact(
-        label: JComponent,
-        layout: BorderLayout,
-        chip: GroupChip,
-        compact: Boolean,
-        animate: Boolean,
-    ) {
-        val others = listOf(BorderLayout.CENTER, BorderLayout.EAST, BorderLayout.WEST)
-            .mapNotNull(layout::getLayoutComponent)
-            .filter { it !== chip }
-        val center = layout.getLayoutComponent(BorderLayout.CENTER)
-        val east = layout.getLayoutComponent(BorderLayout.EAST).takeIf { it !== chip }
-        // The title is squeezed, not hidden. TabLabel.paintFadeout would draw over the chip otherwise.
-        fun hideOthers(width: Int? = null) {
-            for (c in others) {
-                if (compacted.containsKey(c)) continue
-                if (c === center && c is JComponent) {
-                    c.preferredSize = Dimension(0, c.preferredSize.height)
-                    compacted[c] = false
-                } else if (c.isVisible) {
-                    c.isVisible = false
-                    compacted[c] = true
-                }
-            }
-            // The hover background ends at the close button, even at a hidden one.
-            east?.setLocation((width ?: naturalWidth(label)) - label.insets.right - east.width, east.y)
-        }
-        fun showOthers() {
-            for (c in others) compacted.remove(c)?.let { hidden -> restore(c, hidden) }
-        }
-        if (compact == label in compactLabels) {
-            if (compact && label !in animations) hideOthers()
-            return
-        }
-        if (compact) compactLabels.add(label) else compactLabels.remove(label)
-        if (!animate) {
-            if (animations.remove(label) != null) label.preferredSize = null
-            return if (compact) hideOthers() else showOthers()
-        }
-        val from = currentWidth(label)
-        showOthers()
-        val full = naturalWidth(label)
-        val besideTitle = full - (center?.preferredSize?.width ?: 0)
-        hideOthers(from)
-        val target = if (compact) naturalWidth(label) else full
-        val resize = { width: Int ->
-            val titleFits = width - besideTitle >= JBUI.scale(FADEOUT_WIDTH)
-            if (titleFits) showOthers() else hideOthers(width)
-        }
-        animateWidth(label, target, from, resize) { if (compact) hideOthers() else showOthers() }
     }
 
     // The badge sits in the tab after the group. The chip shows the count when there is no room for it.
@@ -321,7 +226,7 @@ internal class TabStripAdapter(
             if (!component.isShowing) return
             val glassPane = IdeGlassPaneUtil.find(component)
             painter = GroupDecorationPainter(component).also { glassPane.addPainter(component, it, this) }
-            val mouse = ChipMouse()
+            val mouse = ChipMouse(chips.values, chipCallbacks, tabList)
             glassPane.addMousePreprocessor(mouse, this)
             glassPane.addMouseMotionPreprocessor(mouse, this)
         }
@@ -350,103 +255,20 @@ internal class TabStripAdapter(
         painter?.dropMarker = null
     }
 
-    // Weight 1 runs before the IDE's MouseDragHelper (weight 2), so pressing a chip never drags its tab.
-    private inner class ChipMouse : MouseAdapter(), Weighted {
-        private var pressed: GroupChip? = null
-        private var pressPoint: Point? = null
-        private var dragging = false
-
-        override fun getWeight(): Double = 1.0
-
-        private fun chipAt(e: MouseEvent): GroupChip? = chips.values.firstOrNull { chip ->
-            chip.isShowing && Point(e.locationOnScreen).let {
-                SwingUtilities.convertPointFromScreen(it, chip)
-                chip.visibleRect.contains(it)
-            }
+    private fun itemsOf(chip: GroupChip): List<GroupTabList.Item> {
+        val files = members[chip.groupId].orEmpty()
+        val selected = selectedFile()
+        return tabs.tabs.mapNotNull { info ->
+            fileOf(info)?.takeIf { it in files }?.let { GroupTabList.Item(it, info, it == selected) }
         }
-
-        override fun mouseMoved(e: MouseEvent) {
-            val chip = chipAt(e)?.takeIf { it.collapsed }
-            if (chip === hoverChip) return
-            hoverChip = chip
-            if (chip == null || chip === memberPopupChip) hoverTimer.stop() else hoverTimer.restart()
-        }
-
-        override fun mousePressed(e: MouseEvent) {
-            val chip = chipAt(e) ?: return
-            closeMemberList()
-            e.consume()
-            if (e.isPopupTrigger) return chipCallbacks.showMenu(chip)
-            if (!SwingUtilities.isLeftMouseButton(e)) return
-            pressed = chip
-            pressPoint = e.locationOnScreen
-            dragging = false
-        }
-
-        override fun mouseDragged(e: MouseEvent) {
-            val chip = pressed ?: return
-            e.consume()
-            val start = pressPoint ?: return
-            val p = e.locationOnScreen
-            if (!dragging && (abs(p.x - start.x) > JBUI.scale(6) || abs(p.y - start.y) > JBUI.scale(6))) {
-                dragging = true
-                chip.cursor = Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR)
-            }
-            if (dragging) chipCallbacks.dragMoved(chip, p)
-        }
-
-        override fun mouseReleased(e: MouseEvent) {
-            val chip = pressed
-            if (chip == null) {
-                chipAt(e)?.let {
-                    e.consume()
-                    if (e.isPopupTrigger) chipCallbacks.showMenu(it)
-                }
-                return
-            }
-            e.consume()
-            pressed = null
-            chip.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-            when {
-                dragging -> chipCallbacks.dragFinished(chip, e.locationOnScreen)
-                chipAt(e) === chip -> chipCallbacks.toggle(chip)
-            }
-            dragging = false
-        }
-
-        override fun mouseClicked(e: MouseEvent) {
-            if (chipAt(e) != null) e.consume()
-        }
-    }
-
-    private fun restore(c: Component, hidden: Boolean) {
-        if (hidden) c.isVisible = true else (c as? JComponent)?.preferredSize = null
     }
 
     private fun detach(component: JComponent) {
-        val parent: Container = component.parent ?: return
-        parent.remove(component)
-        if (component is GroupChip) {
-            compactLabels.remove(parent)
-            if (animations[parent]?.resize != null) {
-                animations.remove(parent)
-                (parent as JComponent).preferredSize = null
-            }
-            for (c in parent.components) compacted.remove(c)?.let { hidden -> restore(c, hidden) }
-        }
-        parent.revalidate()
-        parent.repaint()
-    }
-
-    // The tab layout sizes labels by their preferred width, so forcing that width animates them.
-    private class WidthAnimation(
-        val from: Int,
-        val to: Int,
-        val start: Long,
-        val resize: ((Int) -> Unit)?,
-        val onDone: () -> Unit,
-    ) {
-        var current = from
+        val label = component.parent as? JComponent ?: return
+        label.remove(component)
+        if (component is GroupChip) compactLabels.release(label)
+        label.revalidate()
+        label.repaint()
     }
 
     private fun animateHidden(info: TabInfo, hide: Boolean) {
@@ -455,203 +277,20 @@ internal class TabStripAdapter(
             if (info.isHidden != hide) info.isHidden = hide
             return
         }
-        val running = animations[label]
+        val closing = animator.isClosing(label)
         if (hide) {
-            if (!info.isHidden && running?.to != 0) animateWidth(label, 0) { info.isHidden = true }
+            if (!info.isHidden && !closing) animator.animate(label, 0) { info.isHidden = true }
         } else if (info.isHidden) {
             info.isHidden = false
-            animateWidth(label, naturalWidth(label), from = 0) {}
-        } else if (running?.to == 0) {
-            animateWidth(label, naturalWidth(label)) {}
+            animator.animate(label, animator.naturalWidth(label), from = 0)
+        } else if (closing) {
+            animator.animate(label, animator.naturalWidth(label))
         }
     }
-
-    private fun animateWidth(
-        label: JComponent,
-        to: Int,
-        from: Int = currentWidth(label),
-        resize: ((Int) -> Unit)? = null,
-        onDone: () -> Unit,
-    ) {
-        animations[label] = WidthAnimation(from, to, System.currentTimeMillis(), resize, onDone)
-        resize?.invoke(from)
-        setWidth(label, from)
-        if (!timer.isRunning) timer.start()
-    }
-
-    private fun currentWidth(label: JComponent): Int =
-        animations[label]?.current ?: label.width.takeIf { it > 0 } ?: naturalWidth(label)
-
-    private fun naturalWidth(c: JComponent): Int {
-        val forced = if (c.isPreferredSizeSet) c.preferredSize else null
-        c.preferredSize = null
-        val width = c.preferredSize.width
-        if (forced != null) c.preferredSize = forced
-        return width
-    }
-
-    private fun setWidth(label: JComponent, width: Int) {
-        label.preferredSize = Dimension(width, label.preferredSize.height)
-    }
-
-    private fun stepAnimations() {
-        val now = System.currentTimeMillis()
-        for ((label, a) in animations.toList()) {
-            val t = ((now - a.start).toFloat() / ANIMATION_MS).coerceIn(0f, 1f)
-            val eased = if (t < 0.5f) 4 * t * t * t else 1 - (-2 * t + 2).let { it * it * it } / 2
-            a.current = (a.from + (a.to - a.from) * eased).roundToInt()
-            if (t >= 1f) {
-                animations.remove(label)
-                label.preferredSize = null
-                a.onDone()
-            } else {
-                a.resize?.invoke(a.current)
-                setWidth(label, a.current)
-            }
-            label.revalidate()
-        }
-        // Validating now makes every frame show.
-        val component = tabs.component
-        component.revalidate()
-        component.validate()
-        component.repaint()
-        if (animations.isEmpty()) timer.stop()
-    }
-
-    private class MemberItem(val file: VirtualFile, val info: TabInfo, val current: Boolean)
-
-    // Matches the IDE's own list of hidden tabs, where only the open tab's icon is not dimmed.
-    private class MemberRenderer : JPanel(BorderLayout()), ListCellRenderer<MemberItem> {
-        private val title = SimpleColoredComponent().apply {
-            ipad = JBUI.emptyInsets()
-            iconTextGap = JBUI.scale(8)
-            isOpaque = false
-        }
-        private var hovered = false
-        private var tabColor: Color? = null
-
-        init {
-            isOpaque = false
-            border = JBUI.Borders.empty(0, 8, 0, 12)
-            add(title)
-        }
-
-        override fun getListCellRendererComponent(
-            list: JList<out MemberItem>,
-            value: MemberItem,
-            index: Int,
-            isSelected: Boolean,
-            cellHasFocus: Boolean,
-        ): Component {
-            hovered = isSelected
-            tabColor = value.info.tabColor
-            title.clear()
-            val icon = value.info.icon
-            title.icon = if (icon == null || value.current) icon
-            else IconLoader.getTransparentIcon(icon, JBUI.CurrentTheme.EditorTabs.unselectedAlpha())
-            value.info.coloredText.appendToComponent(title)
-            return this
-        }
-
-        override fun paintComponent(g: Graphics) {
-            val color = if (hovered) JBUI.CurrentTheme.List.Selection.background(true) else tabColor ?: return
-            g.paintSmooth {
-                it.color = color
-                val arc = JBUI.scale(8)
-                it.fillRoundRect(0, JBUI.scale(1), width, height - JBUI.scale(2), arc, arc)
-            }
-        }
-    }
-
-    private fun showMemberList() {
-        val chip = hoverChip ?: return
-        val view = chipViews[chip.groupId] ?: return
-        val pointer = MouseInfo.getPointerInfo()?.location ?: return
-        if (!view.collapsed || !chip.isShowing || screenBounds(chip)?.contains(pointer) != true) return
-        val selected = selectedFile()
-        val items = tabs.tabs.mapNotNull { info ->
-            fileOf(info)?.takeIf { it in view.members }?.let { MemberItem(it, info, it == selected) }
-        }
-        if (items.isEmpty()) return
-        closeMemberList()
-
-        val list = JBList(items)
-        list.selectionMode = ListSelectionModel.SINGLE_SELECTION
-        list.cellRenderer = MemberRenderer()
-        list.fixedCellHeight = JBUI.scale(30)
-        list.isOpaque = false
-        val mouse = object : MouseAdapter() {
-            override fun mouseMoved(e: MouseEvent) {
-                val index = list.locationToIndex(e.point)
-                if (index >= 0 && list.getCellBounds(index, index).contains(e.point)) list.selectedIndex = index
-                else list.clearSelection()
-            }
-
-            override fun mouseExited(e: MouseEvent) = list.clearSelection()
-
-            override fun mouseReleased(e: MouseEvent) {
-                if (!SwingUtilities.isLeftMouseButton(e)) return
-                val index = list.locationToIndex(e.point).takeIf { it >= 0 } ?: return
-                closeMemberList()
-                chipCallbacks.openMember(chip, items[index].file)
-            }
-        }
-        list.addMouseListener(mouse)
-        list.addMouseMotionListener(mouse)
-        val content = JPanel(BorderLayout()).apply {
-            border = JBUI.Borders.empty(4)
-            background = JBUI.CurrentTheme.Popup.BACKGROUND
-            add(list)
-        }
-
-        val popup = JBPopupFactory.getInstance().createComponentPopupBuilder(content, null)
-            .setRequestFocus(false)
-            .setFocusable(false)
-            .setCancelOnClickOutside(true)
-            .createPopup()
-        popup.addListener(object : JBPopupListener {
-            override fun onClosed(event: LightweightWindowEvent) {
-                if (memberPopup === popup) {
-                    memberPopup = null
-                    memberPopupChip = null
-                    mouseOutTimer.stop()
-                }
-            }
-        })
-        memberPopup = popup
-        memberPopupChip = chip
-        val anchor = chip.parent as? JComponent ?: chip
-        popup.show(RelativePoint(anchor, Point(0, anchor.height)))
-        mouseOutTimer.restart()
-    }
-
-    private fun closeIfMouseOut() {
-        val chip = memberPopupChip ?: return mouseOutTimer.stop()
-        val popup = memberPopup ?: return mouseOutTimer.stop()
-        val pointer = MouseInfo.getPointerInfo()?.location ?: return
-        val area = listOfNotNull(screenBounds(chip), screenBounds(popup.content)).reduceOrNull(Rectangle::union)
-        if (area == null || !area.contains(pointer)) closeMemberList()
-    }
-
-    private fun closeMemberList() {
-        hoverTimer.stop()
-        mouseOutTimer.stop()
-        memberPopup?.cancel()
-        memberPopup = null
-        memberPopupChip = null
-    }
-
-    private fun screenBounds(c: Component): Rectangle? =
-        if (c.isShowing) Rectangle(c.locationOnScreen, c.size) else null
 
     override fun dispose() {
-        closeMemberList()
-        timer.stop()
-        for ((label, a) in animations) {
-            label.preferredSize = null
-            a.onDone()
-        }
-        animations.clear()
+        tabList.close()
+        animator.finishAll()
         painter?.decorations = emptyList()
         chips.values.forEach(::detach)
         chips.clear()
