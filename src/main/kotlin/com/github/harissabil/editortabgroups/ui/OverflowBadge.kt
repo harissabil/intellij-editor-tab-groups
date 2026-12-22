@@ -7,14 +7,12 @@ import com.intellij.util.ui.JBUI
 import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Graphics
-import java.awt.Graphics2D
-import java.awt.Rectangle
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JComponent
 import javax.swing.SwingUtilities
 
-/** "+N" after the selected tab of a collapsed group. Clicking it expands the group. */
+/** Counts the hidden tabs of a collapsed group whose selected tab is showing. */
 internal class OverflowBadge(val groupId: String, private val onClick: () -> Unit) : JComponent() {
     var count: Int = 0
         set(value) {
@@ -28,7 +26,8 @@ internal class OverflowBadge(val groupId: String, private val onClick: () -> Uni
     var color: TabGroupColor = TabGroupColor.BLUE
         set(value) {
             if (field != value) {
-                field = value; repaint()
+                field = value
+                repaint()
             }
         }
 
@@ -53,24 +52,12 @@ internal class OverflowBadge(val groupId: String, private val onClick: () -> Uni
         return Dimension(fm.stringWidth(text()) + JBUI.scale(14), fm.height + JBUI.scale(6))
     }
 
-    fun badgeBounds(): Rectangle = Rectangle(0, 0, width - JBUI.scale(6), height)
-
-    fun paintBadge(g: Graphics2D, r: Rectangle) {
-        val g2 = g.create() as Graphics2D
-        try {
-            UISettings.setupAntialiasing(g2)
-            val fm = g2.getFontMetrics(font)
-            g2.font = font
-            g2.color = GroupColors.chip(color)
-            g2.drawString(
-                text(),
-                r.x + (r.width - fm.stringWidth(text())) / 2,
-                r.y + (r.height - fm.height) / 2 + fm.ascent
-            )
-        } finally {
-            g2.dispose()
-        }
+    override fun paintComponent(g: Graphics) = g.paintSmooth { g2 ->
+        UISettings.setupAntialiasing(g2)
+        val fm = g2.getFontMetrics(font)
+        g2.font = font
+        g2.color = GroupColors.chip(color)
+        val x = (width - JBUI.scale(6) - fm.stringWidth(text())) / 2
+        g2.drawString(text(), x, (height - fm.height) / 2 + fm.ascent)
     }
-
-    override fun paintComponent(g: Graphics) = paintBadge(g as Graphics2D, badgeBounds())
 }

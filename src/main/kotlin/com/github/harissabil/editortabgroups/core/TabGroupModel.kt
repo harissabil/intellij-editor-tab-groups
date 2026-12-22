@@ -1,13 +1,13 @@
 package com.github.harissabil.editortabgroups.core
 
-/**
- * Tab group rules for one tab strip, following Firefox. Files are string keys and a strip is the
- * ordered list of keys it shows.
- */
+import java.util.UUID
+import kotlin.random.Random
+
+/** The groups of one tab strip. Files are string keys, and a strip is the ordered list of keys it shows. */
 class TabGroupModel(
-    private val newId: () -> String = { java.util.UUID.randomUUID().toString() },
+    private val newId: () -> String = { UUID.randomUUID().toString() },
     private val clock: () -> Long = System::currentTimeMillis,
-    private val random: (Int) -> Int = { kotlin.random.Random.nextInt(it) },
+    private val random: (Int) -> Int = { Random.nextInt(it) },
     private val usedElsewhere: () -> Set<TabGroupColor> = { emptySet() },
 ) {
     private val _groups = ArrayList<TabGroup>()
@@ -24,7 +24,7 @@ class TabGroupModel(
             ?: TabGroupColor.entries[random(TabGroupColor.entries.size)]
     }
 
-    /** Pinned files are skipped; Firefox unpins them, but IntelliJ pinning is left alone. */
+    /** Pinned files are skipped. */
     fun createGroup(
         files: List<String>,
         pinned: Set<String> = emptySet(),
@@ -88,8 +88,8 @@ class TabGroupModel(
     }
 
     /**
-     * [batch] is one user operation. Like Firefox, a group emptied tab by tab disappears, while a group
-     * whose remaining tabs are all closed by one multi-tab close is saved and returned.
+     * [batch] is one user operation. A group closed tab by tab disappears. A group whose remaining tabs
+     * are closed together is returned to be saved.
      */
     fun onFilesClosed(batch: Collection<String>): List<SavedTabGroup> {
         val closed = batch.toSet()
@@ -153,7 +153,8 @@ class TabGroupModel(
             if (file in emitted) continue
             val g = groupOf(file)
             if (g == null) {
-                result.add(file); emitted.add(file)
+                result.add(file)
+                emitted.add(file)
             } else {
                 for (member in g.files) {
                     if (member in present && member !in pinned && emitted.add(member)) result.add(member)
@@ -164,11 +165,12 @@ class TabGroupModel(
     }
 
     /**
-     * Membership after a drag: a member stays while it touches its group, and a tab dropped right after
-     * a member joins that member's group. A tab dropped in front of a group's first tab stays outside,
-     * since that is left of the chip, except for a one-tab group it was dragged over from the right:
-     * tabs swap places while dragging, so from that side this is the only way to reach the group.
-     * A group's only tab keeps its group.
+     * Updates group membership after [moved] was dragged to its place in [newStrip].
+     *
+     * - Between two members, or right after one, it joins their group.
+     * - Past the first or last member of its own group, it leaves.
+     * - In front of a group it stays outside, unless it was dragged over a one-tab group from the right.
+     * - A group's only tab takes its group along.
      */
     fun onTabMoved(
         moved: String,
@@ -190,7 +192,6 @@ class TabGroupModel(
             own != null && (prev?.id == own.id || next?.id == own.id) -> own
             prev != null -> prev
             crossedSingle != null -> crossedSingle
-            // a group's only tab takes its group along
             own != null && own.files.size == 1 -> own
             else -> null
         }
@@ -201,8 +202,6 @@ class TabGroupModel(
         syncOrder(strip)
     }
 
-    // A member dragged past the first or last of its fellow members leaves the group, even when it lands
-    // right beside them. One that was already at that edge and stays there keeps its group.
     private fun crossedOwnEdge(moved: String, own: TabGroup, strip: List<String>, oldStrip: List<String>): Boolean {
         val others = own.files.filter { it != moved }
         val oldAt = oldStrip.indexOf(moved)
@@ -240,7 +239,7 @@ class TabGroupModel(
         return strip.firstOrNull { it in g.files }
     }
 
-    /** Collapsed groups hide every member except the first one (it carries the chip) and the selected one. */
+    /** Collapsed groups hide every member except the first one (it carries the label) and the selected one. */
     fun hiddenFiles(strip: List<String>, selected: String?): Set<String> {
         val hidden = HashSet<String>()
         for (g in _groups) {
@@ -293,10 +292,7 @@ class TabGroupModel(
     }
 
     companion object {
-        /**
-         * The tab that changed place, preferring [dragged]: when two neighbours swap, either one could
-         * have been the one moved.
-         */
+        /** When two neighbours swap, either one could have moved, so [dragged] is preferred. */
         fun findMoved(old: List<String>, new: List<String>, dragged: String? = null): String? {
             if (old == new || old.size != new.size || old.toSet() != new.toSet()) return null
             fun movedAlone(candidate: String) = old.filter { it != candidate } == new.filter { it != candidate }
@@ -305,8 +301,8 @@ class TabGroupModel(
         }
 
         /**
-         * The strip's order. The visible tabs are where the user sees them; the tab strip keeps [hidden]
-         * tabs at stale positions, so each one goes after the tab it followed in [previous].
+         * Puts [hidden] tabs back among the [visible] ones, each after the tab it followed in [previous].
+         * The tab strip's own positions for hidden tabs are unreliable.
          */
         fun withHidden(previous: List<String>, visible: List<String>, hidden: Collection<String>): List<String> {
             val result = visible.toMutableList()
@@ -324,10 +320,7 @@ class TabGroupModel(
             return result + remaining
         }
 
-        /**
-         * Applies a single move seen among visible tabs to [order]. The tab strip keeps hidden tabs at
-         * stale positions, so the full lists cannot be compared directly.
-         */
+        /** Applies a single move seen among the visible tabs to [order], which includes the hidden ones. */
         fun applyVisibleMove(
             order: List<String>,
             visibleBefore: List<String>,

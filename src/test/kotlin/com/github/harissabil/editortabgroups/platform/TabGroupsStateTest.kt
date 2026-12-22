@@ -31,7 +31,11 @@ class TabGroupsStateTest {
 
     @Test
     fun `unknown color falls back and empty ids are dropped`() {
-        val g = GroupState().apply { id = "g"; color = "MAGENTA"; files = mutableListOf("file:///a", "", "file:///a") }
+        val g = GroupState().apply {
+            id = "g"
+            color = "MAGENTA"
+            files = mutableListOf("file:///a", "", "file:///a")
+        }
         assertEquals(TabGroup("g", "", TabGroupColor.BLUE, false, listOf("file:///a")), StateMapper.fromState(g))
         assertNull(StateMapper.fromState(GroupState()))
     }

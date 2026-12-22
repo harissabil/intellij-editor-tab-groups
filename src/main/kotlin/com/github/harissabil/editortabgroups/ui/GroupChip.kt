@@ -7,18 +7,14 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.util.ui.JBUI
 import java.awt.Cursor
 import java.awt.Dimension
+import java.awt.FontMetrics
 import java.awt.Graphics
-import java.awt.Graphics2D
 import java.awt.Point
 import java.awt.Rectangle
-import java.awt.RenderingHints
 import java.awt.event.MouseEvent
 import javax.swing.JComponent
 
-/**
- * Group label in the tab strip. Mouse input is handled by the strip adapter before it reaches the tab
- * strip, so pressing the chip never starts IntelliJ's own tab drag.
- */
+/** Group label in the tab strip. The strip adapter handles its mouse input. */
 internal class GroupChip(val groupId: String) : JComponent() {
     interface Callbacks {
         fun toggle(chip: GroupChip)
@@ -31,26 +27,32 @@ internal class GroupChip(val groupId: String) : JComponent() {
     var label: String = ""
         set(value) {
             if (field != value) {
-                field = value; revalidate(); repaint()
+                field = value
+                revalidate()
+                repaint()
             }
         }
     var color: TabGroupColor = TabGroupColor.BLUE
         set(value) {
             if (field != value) {
-                field = value; repaint()
+                field = value
+                repaint()
             }
         }
     var collapsed: Boolean = false
         set(value) {
             if (field != value) {
-                field = value; updateTooltip()
+                field = value
+                updateTooltip()
             }
         }
 
     var overflow: Int = 0
         set(value) {
             if (field != value) {
-                field = value; revalidate(); repaint()
+                field = value
+                revalidate()
+                repaint()
             }
         }
 
@@ -89,42 +91,28 @@ internal class GroupChip(val groupId: String) : JComponent() {
         return Rectangle(0, (height - h) / 2, width - gap(), h)
     }
 
-    fun paintPill(g: Graphics2D, r: Rectangle) {
-        val g2 = g.create() as Graphics2D
-        try {
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-            UISettings.setupAntialiasing(g2)
-            val arc = JBUI.scale(10)
-            g2.color = GroupColors.chip(color)
-            g2.fillRoundRect(r.x, r.y, r.width, r.height, arc, arc)
-            val text = text()
-            if (text.isNotEmpty()) {
-                val fm = g2.getFontMetrics(font)
-                val clipped = fit(text, fm, r.width - JBUI.scale(12))
-                g2.color = GroupColors.chipText(color)
-                g2.font = font
-                g2.drawString(
-                    clipped,
-                    r.x + (r.width - fm.stringWidth(clipped)) / 2,
-                    r.y + (r.height - fm.height) / 2 + fm.ascent
-                )
-            }
-        } finally {
-            g2.dispose()
-        }
+    override fun paintComponent(g: Graphics) = g.paintSmooth { g2 ->
+        UISettings.setupAntialiasing(g2)
+        val r = pillBounds()
+        val arc = JBUI.scale(10)
+        g2.color = GroupColors.chip(color)
+        g2.fillRoundRect(r.x, r.y, r.width, r.height, arc, arc)
+
+        val fm = g2.getFontMetrics(font)
+        val text = fit(text(), fm, r.width - JBUI.scale(12))
+        g2.color = GroupColors.chipText(color)
+        g2.font = font
+        g2.drawString(text, r.x + (r.width - fm.stringWidth(text)) / 2, r.y + (r.height - fm.height) / 2 + fm.ascent)
     }
 
-    override fun paintComponent(g: Graphics) = paintPill(g as Graphics2D, pillBounds())
-
-    private fun fit(text: String, fm: java.awt.FontMetrics, maxWidth: Int): String {
+    private fun fit(text: String, fm: FontMetrics, maxWidth: Int): String {
         if (fm.stringWidth(text) <= maxWidth) return text
         var end = text.length
         while (end > 0 && fm.stringWidth(text.substring(0, end) + "…") > maxWidth) end--
         return text.substring(0, end) + "…"
     }
 
-    // A collapsed group lists its tabs on hover instead. The tooltip stays registered so the tab's own
-    // tooltip doesn't show through the chip.
+    // Without a registered tooltip, the tab's own one would show here.
     override fun getToolTipText(event: MouseEvent?): String? {
         if (collapsed) return null
         updateTooltip()

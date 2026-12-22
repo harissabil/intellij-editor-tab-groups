@@ -41,14 +41,14 @@ import java.awt.event.AWTEventListener
 import java.awt.event.MouseEvent
 import javax.swing.Timer
 
+private val LOG = logger<TabGroupsService>()
+
 /**
  * Tab groups of a project, one [TabGroupModel] per editor window. EDT only.
  *
- * Editor windows have no identity across restarts, so saved strips are matched to restored windows by
- * shared files ([StripMatcher]). Whatever is still unmatched once restoring settles becomes saved groups.
+ * Editor windows have no identity across restarts, so [StripMatcher] finds them again by their files.
+ * Groups that are still unmatched once the editors are restored become saved groups.
  */
-private val LOG = logger<TabGroupsService>()
-
 @Service(Service.Level.PROJECT)
 @State(name = "EditorTabGroups", storages = [Storage(StoragePathMacros.WORKSPACE_FILE)])
 class TabGroupsService(private val project: Project) : PersistentStateComponent<TabGroupsState>, Disposable {
@@ -70,7 +70,7 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
     @Volatile
     private var stateSnapshot = TabGroupsState()
 
-    // Touching the tab strip during a tab drag breaks the drag, so syncing waits for the mouse release.
+    // Changing the tab strip breaks a running tab drag, so syncing waits for the mouse release.
     private var mouseDown = false
 
     private val settleTimer = Timer(4000) { settle() }.apply { isRepeats = false }
@@ -183,7 +183,6 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
         if (files.isEmpty()) return
         s.model.restore(copy.copy(group = copy.group.copy(files = files.map { it.url })))
         val manager = FileEditorManagerEx.getInstanceEx(project)
-        // Each opened tab becomes the selected one, so opening in order keeps the group's order.
         manager.currentWindow = window
         for (file in files) manager.openFile(file, false)
         manager.openFile(files.first(), true)
@@ -223,7 +222,6 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
 
         for ((window, s) in strips.toList()) {
             if (window !in live) {
-                // Like Firefox closing a window: the groups are kept as saved groups.
                 saved.addAll(s.model.closeAll())
                 Disposer.dispose(s.adapter)
                 strips.remove(window)
@@ -244,7 +242,7 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
     private fun syncStrip(s: Strip) {
         if (!s.adapter.isAlive) return
         if (s.closed.isNotEmpty()) {
-            // A tab dragged out of the bar and dropped back on it is closed and reopened, not moved.
+            // A tab dragged out of the strip and dropped back is closed and reopened, not moved.
             val present = s.adapter.files().map { it.url }.toSet()
             val reopened = s.closed.filter { it in present }.distinct()
             saved.addAll(s.model.onFilesClosed(s.closed.filter { it !in present }))
@@ -260,7 +258,7 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
         }
         val files = s.adapter.files()
         val byKey = files.associateBy { it.url }
-        val pinned = s.adapter.pinnedFiles().map { it.url }.toSet()
+        val pinned = pinnedKeys(s)
         pinned.forEach { if (s.model.groupOf(it) != null) s.model.onPinned(it) }
 
         val order = s.model.arrange(currentOrder(s), pinned)
@@ -358,7 +356,7 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
             val s = strips[strip.window] ?: return
             val pinned = pinnedKeys(s)
             val visibleNow = s.adapter.visibleFiles().map { it.url }
-            // the tab being dragged was selected when it was pressed
+            // Pressing a tab selects it.
             val dragged = s.adapter.selectedFile()?.url
             val move = TabGroupModel.applyVisibleMove(s.order, s.visible, visibleNow, dragged)
             LOG.debug { "tabsMoved: before=${s.visible} after=$visibleNow dragged=$dragged move=$move" }

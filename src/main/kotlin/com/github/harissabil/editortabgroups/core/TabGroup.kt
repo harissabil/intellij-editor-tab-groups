@@ -1,11 +1,11 @@
 package com.github.harissabil.editortabgroups.core
 
-/** In the order defaults are picked, as in Firefox. */
+/** In the order they are picked for new groups. */
 enum class TabGroupColor {
-    BLUE, PURPLE, CYAN, ORANGE, YELLOW, PINK, GREEN, GRAY, RED;
+    BLUE, PURPLE, CYAN, ORANGE, YELLOW, PINK, GREEN, GRAY, RED
 }
 
-/** [files] are file keys (VirtualFile URLs) in strip order. [label] may be empty. */
+/** [files] are VirtualFile URLs in strip order. */
 data class TabGroup(
     val id: String,
     val label: String,

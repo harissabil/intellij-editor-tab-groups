@@ -13,8 +13,6 @@ class TabGroupModelTest {
 
     private fun create(vararg files: String) = model.createGroup(files.toList())!!
 
-    // ---- create ----
-
     @Test
     fun `new group has empty label, is expanded and gets first unused color`() {
         val g = create("a", "b")
@@ -57,8 +55,6 @@ class TabGroupModelTest {
         assertNull(model.group(old.id))
         assertEquals(new.id, model.groupOf("a")!!.id)
     }
-
-    // ---- membership ----
 
     @Test
     fun `adding appends to the end of the group`() {
@@ -107,8 +103,6 @@ class TabGroupModelTest {
         assertEquals(TabGroupColor.RED, model.group(g.id)!!.color)
     }
 
-    // ---- contiguity ----
-
     @Test
     fun `arrange makes group members contiguous at the first member`() {
         create("a", "b", "c")
@@ -132,8 +126,6 @@ class TabGroupModelTest {
         create("a", "b", "c")
         assertEquals(listOf("p", "x", "a", "c"), model.arrange(listOf("p", "x", "c", "a"), pinned = setOf("p")))
     }
-
-    // ---- drag ----
 
     @Test
     fun `dragging a tab between two members adds it to the group`() {
@@ -247,8 +239,6 @@ class TabGroupModelTest {
         )
     }
 
-    // ---- collapse ----
-
     @Test
     fun `collapsed group shows only the carrier`() {
         val g = create("a", "b", "c")
@@ -288,8 +278,6 @@ class TabGroupModelTest {
         val g = create("a", "b", "c")
         assertEquals("b", model.carrier(g.id, listOf("x", "b", "c")))
     }
-
-    // ---- closing ----
 
     @Test
     fun `closing the last tab one by one removes the group without saving`() {
@@ -358,8 +346,6 @@ class TabGroupModelTest {
         assertEquals(TabGroupColor.CYAN, m.nextColor())
     }
 
-    // ---- persistence robustness ----
-
     @Test
     fun `missing files are dropped and empty groups vanish`() {
         val g1 = create("a", "gone")
@@ -400,7 +386,7 @@ class TabGroupModelTest {
 
     @Test
     fun `applyVisibleMove keeps hidden tabs in place`() {
-        // b and c hidden; e dragged before a
+        // b and c are hidden, and e was dragged before a
         val (order, moved) = TabGroupModel.applyVisibleMove(
             listOf("a", "b", "c", "d", "e"),
             visibleBefore = listOf("a", "d", "e"),
