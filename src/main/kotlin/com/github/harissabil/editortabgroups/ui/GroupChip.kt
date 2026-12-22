@@ -47,6 +47,9 @@ internal class GroupChip(val groupId: String) : JComponent() {
             }
         }
 
+    /** The tab shows nothing but this chip, so all of it reacts like the chip. */
+    var fillsTab = false
+
     var overflow: Int = 0
         set(value) {
             if (field != value) {
