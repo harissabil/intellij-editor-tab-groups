@@ -7,11 +7,17 @@
 ### Changed
 
 - A tab dragged next to a collapsed group no longer joins it
+- A tab joins a group when it is dropped on it, and stays outside when it is dropped beside it
+- The group lights up while a dragged tab would join it, and a line shows a place at its start or end
+- The label stays with the group while its first tab is dragged
 
 ### Fixed
 
 - The tab list didn't open when the mouse moved straight from one collapsed group to another
 - A group couldn't be dragged to the right of the group next to it
+- A tab dropped to the left of a one-tab group joined it
+- A tab dropped on a group's label didn't move
+- A tab dragged slightly off the tab bar sometimes lost its group when it was dropped
 - A click next to a collapsed group's label opened its first tab instead of expanding the group
 
 ## [0.2.0-beta] - 2026-12-22

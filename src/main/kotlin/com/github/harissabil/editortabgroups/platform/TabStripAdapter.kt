@@ -68,6 +68,7 @@ internal class TabStripAdapter(
     private val animator = WidthAnimator { tabs.component }
     private val compactLabels = CompactLabels(animator)
     private val tabList = GroupTabList(::itemsOf, chipCallbacks::openMember)
+    val tabDrag = TabDrag({ tabs }, { members }, chips, { painter }, ::detach)
 
     init {
         tabs.addListener(object : TabsListener {
@@ -166,6 +167,7 @@ internal class TabStripAdapter(
     }
 
     private fun renderChips(views: List<ChipView>, all: List<TabInfo>, animate: Boolean) {
+        tabDrag.removeSpacer()
         val wanted = views.associateBy { it.groupId }
         for ((id, chip) in chips.toList()) {
             if (id !in wanted) {
@@ -238,7 +240,7 @@ internal class TabStripAdapter(
             if (!component.isShowing) return
             val glassPane = IdeGlassPaneUtil.find(component)
             painter = GroupDecorationPainter(component).also { glassPane.addPainter(component, it, this) }
-            val mouse = ChipMouse(chips.values, chipCallbacks, tabList)
+            val mouse = ChipMouse(chips.values, chipCallbacks, tabList, tabDrag)
             glassPane.addMousePreprocessor(mouse, this)
             glassPane.addMouseMotionPreprocessor(mouse, this)
         }
