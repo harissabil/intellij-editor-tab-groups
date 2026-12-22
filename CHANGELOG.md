@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- A tab dragged next to a collapsed group no longer joins it
+
 ### Fixed
 
 - The tab list didn't open when the mouse moved straight from one collapsed group to another

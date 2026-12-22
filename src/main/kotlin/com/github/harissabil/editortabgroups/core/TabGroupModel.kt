@@ -167,7 +167,7 @@ class TabGroupModel(
     /**
      * Updates group membership after [moved] was dragged to its place in [newStrip].
      *
-     * - Between two members, or right after one, it joins their group.
+     * - Between two members, or right after one, it joins their group, unless that group is collapsed.
      * - Past the first or last member of its own group, it leaves.
      * - In front of a group it stays outside, unless it was dragged over a one-tab group from the right.
      * - A group's only tab takes its group along.
@@ -184,13 +184,13 @@ class TabGroupModel(
         val prev = strip.getOrNull(i - 1)?.let(::groupOf)
         val next = strip.getOrNull(i + 1)?.let(::groupOf)
         val own = groupOf(moved)
-        val crossedSingle = next?.takeIf { it.files.size == 1 && it.id != own?.id }
+        val crossedSingle = next?.takeIf { it.files.size == 1 && it.id != own?.id && !it.collapsed }
             ?.takeIf { oldStrip.indexOf(moved) > oldStrip.indexOf(it.files.single()) && it.files.single() in oldStrip }
         val leftOwn = own != null && crossedOwnEdge(moved, own, strip, oldStrip)
         val target = when {
             leftOwn -> null
             own != null && (prev?.id == own.id || next?.id == own.id) -> own
-            prev != null -> prev
+            prev != null && !prev.collapsed -> prev
             crossedSingle != null -> crossedSingle
             own != null && own.files.size == 1 -> own
             else -> null
