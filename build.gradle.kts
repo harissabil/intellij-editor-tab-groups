@@ -20,6 +20,7 @@ dependencies {
         // Build against the platform that Android Studio is based on, see docs/compatibility.md.
         intellijIdea(providers.gradleProperty("platformVersion"))
         testFramework(TestFrameworkType.Platform)
+        zipSigner("0.1.45")
     }
 }
 
