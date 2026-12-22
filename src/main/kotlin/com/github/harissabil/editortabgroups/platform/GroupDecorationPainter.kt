@@ -6,6 +6,7 @@ import com.github.harissabil.editortabgroups.ui.GroupColors
 import com.github.harissabil.editortabgroups.ui.OverflowBadge
 import com.github.harissabil.editortabgroups.ui.paintSmooth
 import com.intellij.openapi.ui.AbstractPainter
+import com.intellij.ui.ColorUtil
 import com.intellij.util.ui.JBUI
 import java.awt.Component
 import java.awt.Graphics2D
@@ -13,7 +14,7 @@ import java.awt.Rectangle
 import javax.swing.JComponent
 import javax.swing.SwingUtilities
 
-internal class GroupDecoration(val chip: GroupChip, val memberLabels: List<Component>, val badge: OverflowBadge? = null)
+internal data class GroupDecoration(val chip: GroupChip, val memberLabels: List<Component>, val badge: OverflowBadge? = null)
 
 /** Paints the line under each group, and the drop marker while a group is dragged, on the glass pane. */
 internal class GroupDecorationPainter(private val tabsComponent: JComponent) : AbstractPainter() {
@@ -21,6 +22,15 @@ internal class GroupDecorationPainter(private val tabsComponent: JComponent) : A
         set(value) {
             field = value
             setNeedsRepaint(true)
+        }
+
+    /** The group that takes in the dragged tab if it is dropped now. */
+    var drop: GroupDrop? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            setNeedsRepaint(true)
+            tabsComponent.repaint()
         }
 
     /** In tab strip coordinates. */
@@ -38,12 +48,25 @@ internal class GroupDecorationPainter(private val tabsComponent: JComponent) : A
         g.paintSmooth { g2 ->
             g2.clip(clip)
             for (d in decorations) paint(component, g2, d)
+            drop?.let { paint(component, g2, it) }
             dropMarker?.let { (rect, color) ->
                 val r = SwingUtilities.convertRectangle(tabsComponent, rect, component)
                 g2.color = GroupColors.chip(color)
                 g2.fillRoundRect(r.x, r.y, r.width, r.height, r.width, r.width)
             }
         }
+    }
+
+    private fun paint(target: Component, g: Graphics2D, d: GroupDrop) {
+        val r = SwingUtilities.convertRectangle(tabsComponent, d.area, target)
+        val inset = JBUI.scale(2)
+        val arc = JBUI.scale(10)
+        g.color = ColorUtil.withAlpha(GroupColors.chip(d.color), 0.3)
+        g.fillRoundRect(r.x, r.y + inset, r.width, r.height - inset * 2, arc, arc)
+        if (d.line == null) return
+        val x = SwingUtilities.convertPoint(tabsComponent, d.line, 0, target).x
+        g.color = GroupColors.chip(d.color)
+        g.fillRoundRect(x - inset / 2, r.y + inset * 2, inset, r.height - inset * 4, inset, inset)
     }
 
     private fun paint(target: Component, g: Graphics2D, d: GroupDecoration) {

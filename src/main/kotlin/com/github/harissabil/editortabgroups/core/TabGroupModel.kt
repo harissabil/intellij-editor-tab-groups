@@ -167,9 +167,10 @@ class TabGroupModel(
     /**
      * Updates group membership after [moved] was dragged to its place in [newStrip].
      *
-     * - Between two members, or right after one, it joins their group, unless that group is collapsed.
-     * - Past the first or last member of its own group, it leaves.
-     * - In front of a group it stays outside, unless it was dragged over a one-tab group from the right.
+     * - Between two members it joins their group, unless that group is collapsed.
+     * - It joins [dropGroup], the group it was dropped on, unless that is collapsed.
+     * - Right before or after a group it stays outside.
+     * - Past the first or last member of its own group, it leaves, unless it was dropped on that group.
      * - A group's only tab takes its group along.
      */
     fun onTabMoved(
@@ -177,6 +178,7 @@ class TabGroupModel(
         newStrip: List<String>,
         pinned: Set<String> = emptySet(),
         oldStrip: List<String> = emptyList(),
+        dropGroup: String? = null,
     ) {
         val strip = newStrip.filter { it !in pinned }
         val i = strip.indexOf(moved)
@@ -184,14 +186,13 @@ class TabGroupModel(
         val prev = strip.getOrNull(i - 1)?.let(::groupOf)
         val next = strip.getOrNull(i + 1)?.let(::groupOf)
         val own = groupOf(moved)
-        val crossedSingle = next?.takeIf { it.files.size == 1 && it.id != own?.id && !it.collapsed }
-            ?.takeIf { oldStrip.indexOf(moved) > oldStrip.indexOf(it.files.single()) && it.files.single() in oldStrip }
+        val droppedOn = dropGroup?.let(::group)?.takeIf { !it.collapsed }
         val leftOwn = own != null && crossedOwnEdge(moved, own, strip, oldStrip)
         val target = when {
+            droppedOn != null -> droppedOn
+            prev != null && prev.id == next?.id && !prev.collapsed -> prev
             leftOwn -> null
             own != null && (prev?.id == own.id || next?.id == own.id) -> own
-            prev != null && !prev.collapsed -> prev
-            crossedSingle != null -> crossedSingle
             own != null && own.files.size == 1 -> own
             else -> null
         }
@@ -200,6 +201,26 @@ class TabGroupModel(
             if (target != null) update(target.id) { it.copy(files = it.files + moved) }
         }
         syncOrder(strip)
+    }
+
+    /** Moves [file] in front of the first or behind the last other member of the group. */
+    fun placeInGroup(groupId: String, file: String, strip: List<String>, first: Boolean): List<String> {
+        val members = group(groupId)?.files.orEmpty() - file
+        val rest = strip - file
+        val at = if (first) rest.indexOfFirst { it in members } else rest.indexOfLast { it in members } + 1
+        if (at < 0 || rest.none { it in members }) return strip
+        return rest.subList(0, at) + file + rest.subList(at, rest.size)
+    }
+
+    /** Takes [file] out of its group and keeps it where [strip] has it, unless that is among or behind the members. */
+    fun dragOut(groupId: String, file: String, strip: List<String>, inFront: Boolean): List<String> {
+        val others = group(groupId)?.files.orEmpty() - file
+        val at = strip.indexOf(file)
+        val placed = strip.indices.filter { strip[it] in others }
+        val outside = placed.isEmpty() || if (inFront) at < placed.first() else at > placed.last()
+        val result = if (outside) strip else placeInGroup(groupId, file, strip, inFront)
+        detach(listOf(file))
+        return result
     }
 
     private fun crossedOwnEdge(moved: String, own: TabGroup, strip: List<String>, oldStrip: List<String>): Boolean {

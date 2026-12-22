@@ -58,6 +58,12 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
         var order: List<String> = emptyList()
         var visible: List<String> = emptyList()
         val closed = ArrayList<String>()
+
+        // Ends the wait for a dropped tab that is never opened again here.
+        val dropTimer = Timer(DROP_TIMEOUT) {
+            adapter.tabDrag.forget()
+            queueSync()
+        }.apply { isRepeats = false }
     }
 
     private val strips = LinkedHashMap<EditorWindow, Strip>()
@@ -245,14 +251,21 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
             // A tab dragged out of the strip and dropped back is closed and reopened, not moved.
             val present = s.adapter.files().map { it.url }.toSet()
             val reopened = s.closed.filter { it in present }.distinct()
-            saved.addAll(s.model.onFilesClosed(s.closed.filter { it !in present }))
+            // The IDE opens it again a moment later.
+            val awaited = s.adapter.tabDrag.droppedFile?.url?.takeIf { it in s.closed && it !in present }
+            saved.addAll(s.model.onFilesClosed(s.closed.filter { it !in present && it != awaited }))
             s.closed.clear()
+            if (awaited != null) {
+                s.closed.add(awaited)
+                if (!s.dropTimer.isRunning) s.dropTimer.start()
+            }
             if (reopened.isNotEmpty()) {
                 val keys = currentOrder(s)
                 val pinned = pinnedKeys(s)
                 for (key in reopened) {
                     LOG.debug { "tab reopened by drag: $key" }
-                    s.model.onTabMoved(key, keys, pinned, oldStrip = s.order)
+                    val target = tabDropped(s, key, keys, pinned)
+                    if (target != keys) applyOrder(s, target)
                 }
             }
         }
@@ -285,6 +298,17 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
         s.adapter.render(StripView(order.mapNotNull(byKey::get), hidden.mapNotNull(byKey::get).toSet(), chips))
         s.order = order
         s.visible = order.filter { it !in hidden }
+    }
+
+    private fun tabDropped(s: Strip, file: String, order: List<String>, pinned: Set<String>): List<String> {
+        val drop = s.adapter.tabDrag.take(file)
+        val target = drop?.target
+        if (file in pinned) return order
+        if (drop?.left != null) return s.model.dragOut(drop.left, file, order, drop.leftInFront)
+        val placed = if (target?.place == null) order
+        else s.model.placeInGroup(target.groupId, file, order, first = target.place == DropPlace.FIRST)
+        s.model.onTabMoved(file, placed, pinned, oldStrip = s.order, dropGroup = target?.groupId)
+        return placed
     }
 
     private fun currentOrder(s: Strip): List<String> {
@@ -360,12 +384,13 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
             val dragged = s.adapter.selectedFile()?.url
             val move = TabGroupModel.applyVisibleMove(s.order, s.visible, visibleNow, dragged)
             LOG.debug { "tabsMoved: before=${s.visible} after=$visibleNow dragged=$dragged move=$move" }
-            val (order, moved) = move ?: run {
+            // A tab dropped on the group next to it joins without changing places.
+            val stayed = s.adapter.tabDrag.droppedFile?.url?.takeIf { it in s.order && it in visibleNow }?.let { s.order to it }
+            val (order, moved) = move ?: stayed ?: run {
                 sync()
                 return
             }
-            s.model.onTabMoved(moved, order, pinned, oldStrip = s.order)
-            applyOrder(s, s.model.arrange(order, pinned))
+            applyOrder(s, s.model.arrange(tabDropped(s, moved, order, pinned), pinned))
             sync()
         }
     }
@@ -472,6 +497,8 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
     }
 
     companion object {
+        private const val DROP_TIMEOUT = 1000
+
         private const val BUTTONS_DOWN =
             MouseEvent.BUTTON1_DOWN_MASK or MouseEvent.BUTTON2_DOWN_MASK or MouseEvent.BUTTON3_DOWN_MASK
 

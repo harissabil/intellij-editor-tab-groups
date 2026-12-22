@@ -17,6 +17,7 @@ internal class ChipMouse(
     private val chips: Collection<GroupChip>,
     private val callbacks: GroupChip.Callbacks,
     private val tabList: GroupTabList,
+    private val tabDrag: TabDrag,
 ) : MouseAdapter(), Weighted {
     private var pressed: GroupChip? = null
     private var pressPoint = Point()
@@ -36,7 +37,7 @@ internal class ChipMouse(
     override fun mouseMoved(e: MouseEvent) = tabList.hover(chipAt(e)?.takeIf { it.collapsed })
 
     override fun mousePressed(e: MouseEvent) {
-        val chip = chipAt(e) ?: return
+        val chip = chipAt(e) ?: return tabDrag.pressed(e.locationOnScreen)
         tabList.close()
         e.consume()
         if (e.isPopupTrigger) return callbacks.showMenu(chip)
@@ -47,7 +48,7 @@ internal class ChipMouse(
     }
 
     override fun mouseDragged(e: MouseEvent) {
-        val chip = pressed ?: return
+        val chip = pressed ?: return tabDrag.moved(e.locationOnScreen)
         e.consume()
         val p = e.locationOnScreen
         val threshold = JBUI.scale(6)
@@ -61,6 +62,8 @@ internal class ChipMouse(
     override fun mouseReleased(e: MouseEvent) {
         val chip = pressed
         if (chip == null) {
+            // The IDE needs this event to finish the drag, also above a chip.
+            if (tabDrag.released(e.locationOnScreen)) return
             val released = chipAt(e) ?: return
             e.consume()
             if (e.isPopupTrigger) callbacks.showMenu(released)

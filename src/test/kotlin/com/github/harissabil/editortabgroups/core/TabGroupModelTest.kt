@@ -180,17 +180,80 @@ class TabGroupModelTest {
     }
 
     @Test
-    fun `a tab arriving right after the last member from the right still joins`() {
+    fun `right after the last member, a tab joins only when dropped on the group`() {
         val g = create("a", "b")
-        model.onTabMoved("x", listOf("a", "b", "x", "y"), oldStrip = listOf("a", "b", "y", "x"))
+        val before = listOf("a", "b", "y", "x")
+        val after = listOf("a", "b", "x", "y")
+        model.onTabMoved("x", after, oldStrip = before)
+        assertNull(model.groupOf("x"))
+        model.onTabMoved("x", after, oldStrip = before, dropGroup = g.id)
         assertEquals(listOf("a", "b", "x"), model.group(g.id)!!.files)
     }
 
     @Test
-    fun `dropping a tab right after the last member joins, also for a one-tab group`() {
-        val g = create("a")
-        model.onTabMoved("x", listOf("a", "x", "y"))
-        assertEquals(listOf("a", "x"), model.group(g.id)!!.files)
+    fun `in front of the first member, a tab dropped on the group becomes its first`() {
+        val g = create("a", "b")
+        model.onTabMoved("x", listOf("x", "a", "b"), oldStrip = listOf("a", "b", "x"), dropGroup = g.id)
+        assertEquals(listOf("x", "a", "b"), model.group(g.id)!!.files)
+    }
+
+    @Test
+    fun `a member dragged to the edge of its own group stays when dropped on it`() {
+        val g = create("a", "b", "c")
+        model.onTabMoved("a", listOf("b", "c", "a"), oldStrip = listOf("a", "b", "c"), dropGroup = g.id)
+        assertEquals(listOf("b", "c", "a"), model.group(g.id)!!.files)
+    }
+
+    @Test
+    fun `a tab dropped on a group joins it even when the strip put it further away`() {
+        val g = create("a", "b")
+        val strip = listOf("b", "x", "a")
+        model.onTabMoved("a", strip, oldStrip = listOf("a", "b", "x"), dropGroup = g.id)
+        assertEquals(listOf("b", "a"), model.group(g.id)!!.files)
+        assertEquals(listOf("b", "a", "x"), model.arrange(strip))
+    }
+
+    @Test
+    fun `placing a tab in a group ignores where the strip put it`() {
+        val g = create("a", "b")
+        assertEquals(listOf("x", "a", "b", "y"), model.placeInGroup(g.id, "x", listOf("a", "x", "b", "y"), first = true))
+        assertEquals(listOf("a", "b", "x", "y"), model.placeInGroup(g.id, "x", listOf("a", "x", "b", "y"), first = false))
+        assertEquals(listOf("b", "a", "y"), model.placeInGroup(g.id, "a", listOf("a", "b", "y"), first = false))
+    }
+
+    @Test
+    fun `the first tab can be dragged out to the left without changing places`() {
+        val g = create("a", "b")
+        val strip = listOf("a", "b", "y")
+        assertEquals(strip, model.dragOut(g.id, "a", strip, inFront = true))
+        assertNull(model.groupOf("a"))
+        assertEquals(listOf("b"), model.group(g.id)!!.files)
+    }
+
+    @Test
+    fun `a tab dragged out lands beside its group, not among the members`() {
+        val g = create("a", "b", "c")
+        assertEquals(listOf("b", "a", "c", "y"), model.dragOut(g.id, "b", listOf("a", "b", "c", "y"), inFront = true))
+        assertEquals(listOf("c", "a", "y"), model.dragOut(g.id, "a", listOf("a", "c", "y"), inFront = false))
+    }
+
+    @Test
+    fun `a collapsed group takes no tab even when it is dropped on it`() {
+        val g = create("a", "b")
+        model.setCollapsed(g.id, true)
+        model.onTabMoved("x", listOf("a", "b", "x"), oldStrip = listOf("x", "a", "b"), dropGroup = g.id)
+        assertNull(model.groupOf("x"))
+    }
+
+    @Test
+    fun `a tab between two groups joins the one it was dropped on`() {
+        val left = create("a", "b")
+        val right = create("c", "d")
+        val strip = listOf("a", "b", "x", "c", "d")
+        model.onTabMoved("x", strip, dropGroup = right.id)
+        assertEquals(listOf("x", "c", "d"), model.group(right.id)!!.files)
+        model.onTabMoved("x", strip, dropGroup = left.id)
+        assertEquals(listOf("a", "b", "x"), model.group(left.id)!!.files)
     }
 
     @Test
@@ -212,15 +275,6 @@ class TabGroupModelTest {
         m.onTabMoved("x", strip, oldStrip = listOf("x", "a", "b"))
         assertNull(m.groupOf("x"))
         assertEquals(listOf("a", "b", "x"), m.arrange(strip))
-    }
-
-    @Test
-    fun `dragging a tab over a collapsed one-tab group from the right stays outside`() {
-        val m = TabGroupModel()
-        val g = m.createGroup(listOf("a"))!!
-        m.setCollapsed(g.id, true)
-        m.onTabMoved("x", listOf("x", "a"), oldStrip = listOf("a", "x"))
-        assertNull(m.groupOf("x"))
     }
 
     @Test
@@ -464,17 +518,18 @@ class TabGroupModelTest {
     }
 
     @Test
-    fun `dragging a tab past a one-tab group joins it and keeps the group`() {
+    fun `a tab dropped on a one-tab group joins it and keeps the group`() {
         val g = create("b")
-        model.onTabMoved("x", listOf("a", "b", "x"))
+        model.onTabMoved("x", listOf("a", "b", "x"), dropGroup = g.id)
         assertEquals(listOf("b", "x"), model.group(g.id)!!.files)
     }
 
     @Test
-    fun `dragging a tab over a one-tab group from the right joins it`() {
+    fun `dragging a tab over a one-tab group from the right stays outside`() {
         val g = create("b")
         model.onTabMoved("x", listOf("a", "x", "b"), oldStrip = listOf("a", "b", "x"))
-        assertEquals(listOf("x", "b"), model.group(g.id)!!.files)
+        assertNull(model.groupOf("x"))
+        assertEquals(listOf("b"), model.group(g.id)!!.files)
     }
 
     @Test
