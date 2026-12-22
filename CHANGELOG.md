@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The tab list didn't open when the mouse moved straight from one collapsed group to another
+
 ## [0.2.0-beta] - 2026-12-22
 
 ### Added
