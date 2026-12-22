@@ -51,6 +51,10 @@ internal class GroupTabList(
 
     fun close() {
         openTimer.stop()
+        closePopup()
+    }
+
+    private fun closePopup() {
         closeTimer.stop()
         popup?.cancel()
         popup = null
@@ -59,7 +63,7 @@ internal class GroupTabList(
 
     fun closeIfOutdated() {
         val chip = owner ?: return
-        if (!chip.collapsed || chip.parent == null) close()
+        if (!chip.collapsed || chip.parent == null) closePopup()
     }
 
     private fun open() {
@@ -68,7 +72,7 @@ internal class GroupTabList(
         if (!chip.collapsed || screenBounds(chip)?.contains(pointer) != true) return
         val items = itemsOf(chip)
         if (items.isEmpty()) return
-        close()
+        closePopup()
 
         val content = JPanel(BorderLayout()).apply {
             border = JBUI.Borders.empty(4)
@@ -126,7 +130,8 @@ internal class GroupTabList(
     private fun closeIfMouseOut() {
         val pointer = MouseInfo.getPointerInfo()?.location ?: return
         val area = listOfNotNull(owner, popup?.content).mapNotNull(::screenBounds).reduceOrNull(Rectangle::union)
-        if (area == null || !area.contains(pointer)) close()
+        // The next group's list may be about to open.
+        if (area == null || !area.contains(pointer)) closePopup()
     }
 
     private fun screenBounds(c: Component): Rectangle? =
