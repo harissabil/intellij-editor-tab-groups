@@ -255,9 +255,23 @@ class TabGroupModelTest {
             model.moveGroup(g.id, listOf("a", "b", "x", "c", "d"), beforeFile = null)
         )
         assertEquals(
-            listOf("x", "a", "b", "c", "d"),
+            listOf("x", "c", "d", "a", "b"),
             model.moveGroup(g.id, listOf("a", "b", "x", "c", "d"), beforeFile = "d")
         )
+        assertEquals(
+            listOf("x", "a", "b", "c", "d"),
+            model.moveGroup(g.id, listOf("a", "b", "x", "c", "d"), beforeFile = "c")
+        )
+    }
+
+    @Test
+    fun `a group dropped on its neighbour swaps places with it`() {
+        val first = create("a", "b")
+        val second = create("c", "d")
+        val strip = listOf("a", "b", "c", "d", "x")
+        val swapped = listOf("c", "d", "a", "b", "x")
+        assertEquals(swapped, model.moveGroup(first.id, strip, beforeFile = "d"))
+        assertEquals(swapped, model.moveGroup(second.id, strip, beforeFile = "b"))
     }
 
     @Test

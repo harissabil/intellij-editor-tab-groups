@@ -379,8 +379,14 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
         override fun dragMoved(chip: GroupChip, screenPoint: Point) {
             val s = strips[window] ?: return
             val group = s.model.group(chip.groupId) ?: return
-            val members = s.adapter.files().filter { it.url in group.files }.toSet()
-            s.adapter.showDropMarker(screenPoint, members, group.color)
+            val order = dropOrder(s, group, screenPoint) ?: return s.adapter.clearDropMarker()
+            val visible = s.adapter.visibleFiles().associateBy { it.url }
+            val before = order.takeWhile { it !in group.files }.lastOrNull { it in visible }
+            val after = order.takeLastWhile { it !in group.files }.firstOrNull { it in visible }
+            val hovered = s.adapter.tabAt(screenPoint)?.first?.url
+            val leftEdge = after != null && (before == null || hovered == after)
+            val file = visible[if (leftEdge) after else before] ?: return s.adapter.clearDropMarker()
+            s.adapter.showDropMarker(file, leftEdge, group.color)
         }
 
         override fun dragFinished(chip: GroupChip, screenPoint: Point?) {
@@ -398,14 +404,18 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
 
     private fun dropGroup(window: EditorWindow, groupId: String, screenPoint: Point) {
         val s = strips[window] ?: return
-        val (file, leftHalf) = s.adapter.tabAt(screenPoint) ?: return
-        val key = file.url
         val group = s.model.group(groupId) ?: return
-        if (key in group.files) return
+        applyOrder(s, dropOrder(s, group, screenPoint) ?: return)
+        sync()
+    }
+
+    private fun dropOrder(s: Strip, group: TabGroup, screenPoint: Point): List<String>? {
+        val (file, leftHalf) = s.adapter.tabAt(screenPoint) ?: return null
+        val key = file.url
+        if (key in group.files) return null
         val order = s.order
         val before = if (leftHalf) key else order.drop(order.indexOf(key) + 1).firstOrNull { it !in group.files }
-        applyOrder(s, s.model.moveGroup(groupId, order, before, pinnedKeys(s)))
-        sync()
+        return s.model.moveGroup(group.id, order, before, pinnedKeys(s))
     }
 
     private fun renameOf(event: VFileEvent): Pair<String, String>? {
