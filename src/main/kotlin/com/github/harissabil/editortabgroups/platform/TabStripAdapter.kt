@@ -196,6 +196,7 @@ internal class TabStripAdapter(
                 }
                 label.add(chip, slot)
             }
+            chip.fillsTab = view.compact
             compactLabels.update(label, chip, view.compact, animate)
             label.revalidate()
         }

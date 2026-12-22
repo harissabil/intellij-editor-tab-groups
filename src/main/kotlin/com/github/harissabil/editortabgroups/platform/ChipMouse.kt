@@ -8,6 +8,7 @@ import java.awt.Cursor
 import java.awt.Point
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import javax.swing.JComponent
 import javax.swing.SwingUtilities
 import kotlin.math.abs
 
@@ -25,9 +26,10 @@ internal class ChipMouse(
     override fun getWeight(): Double = 1.0
 
     private fun chipAt(e: MouseEvent): GroupChip? = chips.firstOrNull { chip ->
+        val area = if (chip.fillsTab) chip.parent as? JComponent ?: chip else chip
         chip.isShowing && Point(e.locationOnScreen).let {
-            SwingUtilities.convertPointFromScreen(it, chip)
-            chip.visibleRect.contains(it)
+            SwingUtilities.convertPointFromScreen(it, area)
+            area.visibleRect.contains(it)
         }
     }
 
