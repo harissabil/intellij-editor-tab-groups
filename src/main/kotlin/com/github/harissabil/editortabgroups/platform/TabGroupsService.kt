@@ -383,7 +383,7 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
             val visible = s.adapter.visibleFiles().associateBy { it.url }
             val before = order.takeWhile { it !in group.files }.lastOrNull { it in visible }
             val after = order.takeLastWhile { it !in group.files }.firstOrNull { it in visible }
-            val hovered = s.adapter.tabAt(screenPoint)?.first?.url
+            val hovered = s.adapter.dropTargetAt(screenPoint)?.first?.url
             val leftEdge = after != null && (before == null || hovered == after)
             val file = visible[if (leftEdge) after else before] ?: return s.adapter.clearDropMarker()
             s.adapter.showDropMarker(file, leftEdge, group.color)
@@ -410,7 +410,7 @@ class TabGroupsService(private val project: Project) : PersistentStateComponent<
     }
 
     private fun dropOrder(s: Strip, group: TabGroup, screenPoint: Point): List<String>? {
-        val (file, leftHalf) = s.adapter.tabAt(screenPoint) ?: return null
+        val (file, leftHalf) = s.adapter.dropTargetAt(screenPoint) ?: return null
         val key = file.url
         if (key in group.files) return null
         val order = s.order

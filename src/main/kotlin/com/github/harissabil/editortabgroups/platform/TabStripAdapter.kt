@@ -154,6 +154,17 @@ internal class TabStripAdapter(
         return null
     }
 
+    /** Like [tabAt], but the empty space after the last tab counts as its right half. */
+    fun dropTargetAt(screenPoint: Point): Pair<VirtualFile, Boolean>? {
+        tabAt(screenPoint)?.let { return it }
+        val last = tabs.tabs.lastOrNull { !it.isHidden } ?: return null
+        val label = tabs.getTabLabel(last)?.takeIf { it.isShowing } ?: return null
+        val p = Point(screenPoint).also { SwingUtilities.convertPointFromScreen(it, label) }
+        val strip = Point(screenPoint).also { SwingUtilities.convertPointFromScreen(it, tabs.component) }
+        if (p.x < label.width || p.y !in 0 until label.height || strip.x >= tabs.component.width) return null
+        return fileOf(last)?.let { it to false }
+    }
+
     private fun renderChips(views: List<ChipView>, all: List<TabInfo>, animate: Boolean) {
         val wanted = views.associateBy { it.groupId }
         for ((id, chip) in chips.toList()) {
