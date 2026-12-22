@@ -215,6 +215,7 @@ class TabGroupModel(
         return pastEnd || pastStart
     }
 
+    /** Dropped inside another group, it lands on the far side of that group, as seen from where it came. */
     fun moveGroup(
         groupId: String,
         strip: List<String>,
@@ -228,8 +229,13 @@ class TabGroupModel(
             .let { if (it < 0) rest.size else it }
         at = maxOf(at, rest.count { it in pinned })
         val other = rest.getOrNull(at)?.let(::groupOf)
-        if (other != null) {
-            while (at > 0 && groupOf(rest[at - 1])?.id == other.id) at--
+        if (other != null && at > 0 && groupOf(rest[at - 1])?.id == other.id) {
+            val fromLeft = strip.indexOfFirst { it in g.files } < strip.indexOfFirst { it in other.files }
+            if (fromLeft) {
+                while (at < rest.size && groupOf(rest[at])?.id == other.id) at++
+            } else {
+                while (at > 0 && groupOf(rest[at - 1])?.id == other.id) at--
+            }
         }
         return rest.subList(0, at) + members + rest.subList(at, rest.size)
     }

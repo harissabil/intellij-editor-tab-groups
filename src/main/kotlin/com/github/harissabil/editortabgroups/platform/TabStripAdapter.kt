@@ -240,14 +240,12 @@ internal class TabStripAdapter(
     }
 
     /** Shows where a dragged group would land: at the left or right edge of the tab under [screenPoint]. */
-    fun showDropMarker(screenPoint: Point, excluded: Set<VirtualFile>, color: TabGroupColor) {
-        val (file, leftHalf) = tabAt(screenPoint) ?: return clearDropMarker()
-        if (file in excluded) return clearDropMarker()
+    fun showDropMarker(file: VirtualFile, leftEdge: Boolean, color: TabGroupColor) {
         val info = tabs.tabs.firstOrNull { fileOf(it) == file } ?: return clearDropMarker()
         val label = tabs.getTabLabel(info) ?: return clearDropMarker()
         val r = SwingUtilities.convertRectangle(label.parent, label.bounds, tabs.component)
         val width = JBUI.scale(2)
-        val x = if (leftHalf) r.x else r.x + r.width - width
+        val x = if (leftEdge) r.x else r.x + r.width - width
         painter?.dropMarker = Rectangle(x, r.y + JBUI.scale(4), width, r.height - JBUI.scale(8)) to color
     }
 

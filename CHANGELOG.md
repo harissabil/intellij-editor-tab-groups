@@ -11,6 +11,7 @@
 ### Fixed
 
 - The tab list didn't open when the mouse moved straight from one collapsed group to another
+- A group couldn't be dragged to the right of the group next to it
 
 ## [0.2.0-beta] - 2026-12-22
 
