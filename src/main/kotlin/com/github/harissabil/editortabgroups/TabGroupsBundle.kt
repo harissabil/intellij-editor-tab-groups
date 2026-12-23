@@ -1,23 +1,16 @@
 package com.github.harissabil.editortabgroups
 
 import com.intellij.DynamicBundle
+import org.jetbrains.annotations.Nls
 import org.jetbrains.annotations.NonNls
 import org.jetbrains.annotations.PropertyKey
 
 @NonNls
 private const val BUNDLE = "messages.TabGroupsBundle"
 
-object TabGroupsBundle : DynamicBundle(BUNDLE) {
+internal object TabGroupsBundle {
+    private val INSTANCE = DynamicBundle(TabGroupsBundle::class.java, BUNDLE)
 
-    operator fun get(@PropertyKey(resourceBundle = BUNDLE) key: String, vararg params: Any) =
-        getMessage(key, *params)
-
-    @JvmStatic
-    fun message(@PropertyKey(resourceBundle = BUNDLE) key: String, vararg params: Any) =
-        getMessage(key, *params)
-
-    @Suppress("unused")
-    @JvmStatic
-    fun messagePointer(@PropertyKey(resourceBundle = BUNDLE) key: String, vararg params: Any) =
-        getLazyMessage(key, *params)
+    fun message(@PropertyKey(resourceBundle = BUNDLE) key: String, vararg params: Any): @Nls String =
+        INSTANCE.getMessage(key, *params)
 }
