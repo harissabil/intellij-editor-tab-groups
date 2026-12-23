@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Simplified Chinese translation, corrections are welcome (新增简体中文翻译，欢迎指正)
+
 ### Fixed
 
 - The tooltip of the "+N" badge now reads "1 more tab" or "3 more tabs" instead of "3 more tab(s), click to expand"
