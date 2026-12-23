@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The tooltip of the "+N" badge now reads "1 more tab" or "3 more tabs" instead of "3 more tab(s), click to expand"
+
 ## [0.2.1-beta] - 2026-12-22
 
 ### Changed
